@@ -10,8 +10,58 @@ import 'package:lan_audio_android/ui/pages/more_page.dart';
 import 'package:lan_audio_android/ui/pages/settings_page.dart';
 import 'package:lan_audio_android/ui/widgets/latency_chart_widget.dart';
 import 'package:lan_audio_android/ui/widgets/danger_action_button.dart';
+import 'package:lan_audio_android/services/mic_capture_service.dart';
 
 void main() {
+  testWidgets('settings exposes master gain with 0 dB default',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(480, 1200));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(MaterialApp(
+      theme: buildAudioConsoleTheme(),
+      home: SettingsPage(
+            isZh: false,
+            preferredCodec: null,
+            onPreferredCodecChanged: (_) {},
+            eqEnabled: false,
+            eqLowDb: 0,
+            eqMidDb: 0,
+            eqHighDb: 0,
+            onSetEq: ({
+              bool? enabled,
+              int? lowDb,
+              int? midDb,
+              int? highDb,
+            }) {},
+            onApplyEqPreset: (_) {},
+            micService: MicCaptureService(),
+            micEnabled: false,
+            serviceTargetHost: null,
+            reverseChannelPort: 7878,
+            onToggleMic: () async {},
+            loudnessNormalizationEnabled: false,
+            onSetLoudnessNormalization: (_) {},
+            masterGainDb: 0.0,
+            onMasterGainChanged: (_) {},
+            lang: 'en',
+            onLangChanged: (_) {},
+            onOpenPowerSavingGuide: () {},
+            onCheckUpdate: () {},
+            updateCheckRunning: false,
+            autoConnectEnabled: false,
+            onAutoConnectChanged: (_) {},
+            debugData: const <String, String>{},
+      ),
+    ));
+    await tester.pump();
+
+    expect(find.byKey(const Key('settings_master_gain_slider')), findsOneWidget);
+    expect(find.byKey(const Key('settings_master_gain_value')), findsOneWidget);
+    expect(find.text('+0 dB'), findsOneWidget);
+    expect(find.text('Master Gain / Preamp'), findsOneWidget);
+  });
+
   testWidgets('app entry uses Audio Console Dark instead of MVP UI',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(480, 1200));

@@ -12,7 +12,7 @@
 4. Protocol v2 / v3 演进
 5. 产品化 UI 与桌面端交付
 
-当前版本：**v1.17**（统一版本源：仓库根目录 `VERSION`）
+当前版本：**v1.18**（统一版本源：仓库根目录 `VERSION`）
 
 ## Codex 默认执行路径
 
@@ -27,6 +27,7 @@
    * `docs/desktop_ui.md`
    * `docs/RELEASE_POLICY.md`
    * `docs/MAINTENANCE_PLAN.md`
+   * `docs/UPDATE_AND_MAINTENANCE_PLAN.md`
 2. 判断任务归属主线
    * 稳定性 / 延迟优化 / 模式策略 / 协议演进 / UI 产品化 / 发布管理 / MediaSession / 更新检测
 3. 执行实现与验证

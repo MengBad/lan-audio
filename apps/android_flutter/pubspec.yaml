@@ -1,7 +1,7 @@
 name: lan_audio_android
 description: Stream Windows PC audio to Android over Wi-Fi or USB.
 publish_to: "none"
-version: 1.17.0+3170
+version: 1.18.0+3180
 
 environment:
   sdk: ">=3.3.0 <4.0.0"

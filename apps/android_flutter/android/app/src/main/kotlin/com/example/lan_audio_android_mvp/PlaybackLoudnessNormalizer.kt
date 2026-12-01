@@ -17,14 +17,14 @@ class PlaybackLoudnessNormalizer {
 
     fun setEnabled(enabled: Boolean) {
         requestedEnabled = enabled
-        if (!isActive()) {
+        if (!autoActive()) {
             resetGain()
         }
     }
 
     fun setMode(nextMode: String) {
         mode = PlaybackModeProfiles.normalize(nextMode)
-        if (!isActive()) {
+        if (!autoActive()) {
             resetGain()
         }
     }
@@ -38,27 +38,33 @@ class PlaybackLoudnessNormalizer {
         if (!isActive() || input.size < 2) {
             return input
         }
-        if (lastAnalysisAtMs == 0L || nowMs - lastAnalysisAtMs >= ANALYSIS_INTERVAL_MS) {
-            targetGain = computeTargetGain(input)
-            rampRemainingSamples = rampSampleCount()
-            lastAnalysisAtMs = nowMs
-            applyHighGainHysteresis()
+        if (autoActive()) {
+            if (lastAnalysisAtMs == 0L || nowMs - lastAnalysisAtMs >= ANALYSIS_INTERVAL_MS) {
+                targetGain = computeTargetGain(input)
+                rampRemainingSamples = rampSampleCount()
+                lastAnalysisAtMs = nowMs
+                applyHighGainHysteresis()
+            }
+            // Peak-Ahead Guard: scan the upcoming buffer's peak and clamp
+            // targetGain so even with the in-progress ramp we never push the
+            // output past the soft-clip ceiling. This protects against transients
+            // that would otherwise overshoot during the 100ms ramp window.
+            applyPeakAheadGuard(input)
         }
-        // Peak-Ahead Guard: scan the upcoming buffer's peak and clamp
-        // targetGain so even with the in-progress ramp we never push the
-        // output past the soft-clip ceiling. This protects against transients
-        // that would otherwise overshoot during the 100ms ramp window.
-        applyPeakAheadGuard(input)
         return applyGain(input)
     }
 
     fun gainDb(): Double {
-        return if (!isActive()) 0.0 else 20.0 * log10(currentGain.coerceAtLeast(0.000_001))
+        return if (!autoActive()) 0.0 else 20.0 * log10(currentGain.coerceAtLeast(0.000_001))
     }
 
     fun isEnabled(): Boolean = requestedEnabled
 
     fun isActive(): Boolean {
+        return autoActive() || masterGainLinear() > 1.0
+    }
+
+    private fun autoActive(): Boolean {
         return requestedEnabled && mode != "low_latency"
     }
 
@@ -86,7 +92,11 @@ class PlaybackLoudnessNormalizer {
         val out = input.copyOf()
         var index = 0
         while (index + 1 < out.size) {
-            val sampleGain = nextGain()
+            val sampleGain = if (autoActive()) {
+                nextGain() * masterGainLinear()
+            } else {
+                masterGainLinear()
+            }
             val lo = out[index].toInt() and 0xFF
             val hi = out[index + 1].toInt()
             val sample = (hi shl 8) or lo
@@ -195,6 +205,23 @@ class PlaybackLoudnessNormalizer {
     }
 
     companion object {
+        private const val MASTER_GAIN_MIN_DB = 0.0
+        private const val MASTER_GAIN_MAX_DB = 30.0
+
+        @Volatile
+        private var globalMasterGainLinear: Double = 1.0
+
+        private fun masterGainLinear(): Double = globalMasterGainLinear
+
+        fun setGlobalMasterGainDb(db: Double) {
+            val clamped = if (db.isNaN()) {
+                MASTER_GAIN_MIN_DB
+            } else {
+                db.coerceIn(MASTER_GAIN_MIN_DB, MASTER_GAIN_MAX_DB)
+            }
+            globalMasterGainLinear = 10.0.pow(clamped / 20.0)
+        }
+
         private const val ANALYSIS_INTERVAL_MS = 500L
         private const val RAMP_MS = 100
         private const val PCM16_FULL_SCALE = 32768.0

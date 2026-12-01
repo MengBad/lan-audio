@@ -42,6 +42,9 @@ class SettingsPage extends StatelessWidget {
     // Loudness
     required this.loudnessNormalizationEnabled,
     required this.onSetLoudnessNormalization,
+    // Master Gain / Preamp
+    required this.masterGainDb,
+    required this.onMasterGainChanged,
     // App settings
     required this.lang,
     required this.onLangChanged,
@@ -88,6 +91,10 @@ class SettingsPage extends StatelessWidget {
   // ── Loudness ──
   final bool loudnessNormalizationEnabled;
   final ValueChanged<bool> onSetLoudnessNormalization;
+
+  // ── Master Gain / Preamp ──
+  final double masterGainDb;
+  final ValueChanged<double> onMasterGainChanged;
 
   // ── App settings ──
   final String lang;
@@ -448,6 +455,58 @@ class SettingsPage extends StatelessWidget {
               activeThumbColor: AudioConsoleColors.teal,
             ),
           ],
+        ),
+
+        const SizedBox(height: AudioConsoleSpacing.lg),
+
+        // Master Gain / Preamp slider
+        Text(
+          tr('主增益 / 前置放大', 'Master Gain / Preamp'),
+          style: AudioConsoleType.body(),
+        ),
+        const SizedBox(height: AudioConsoleSpacing.xs),
+        Row(
+          children: [
+            Expanded(
+              child: SliderTheme(
+                data: SliderThemeData(
+                  activeTrackColor: AudioConsoleColors.teal,
+                  inactiveTrackColor: AudioConsoleColors.surface2,
+                  thumbColor: AudioConsoleColors.teal,
+                  overlayColor: AudioConsoleColors.tealDim,
+                  trackHeight: 4,
+                  thumbShape:
+                      const RoundSliderThumbShape(enabledThumbRadius: 7),
+                ),
+                child: Slider(
+                  key: const Key('settings_master_gain_slider'),
+                  value: masterGainDb.clamp(0.0, 30.0),
+                  min: 0.0,
+                  max: 30.0,
+                  divisions: 30,
+                  label: '+${masterGainDb.toStringAsFixed(0)} dB',
+                  onChanged: (v) =>
+                      onMasterGainChanged(v.clamp(0.0, 30.0).roundToDouble()),
+                ),
+              ),
+            ),
+            const SizedBox(width: AudioConsoleSpacing.xs),
+            SizedBox(
+              width: 56,
+              child: Text(
+                key: const Key('settings_master_gain_value'),
+                '+${masterGainDb.toStringAsFixed(0)} dB',
+                textAlign: TextAlign.right,
+                style: AudioConsoleType.monoMeta(color: AudioConsoleColors.teal),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: AudioConsoleSpacing.xs),
+        Text(
+          tr('0 dB 为关闭；高增益时限幅器可能压缩峰值。',
+              '0 dB is off; the limiter may cap clean gain at high levels.'),
+          style: AudioConsoleType.body(color: AudioConsoleColors.text2),
         ),
       ],
     );

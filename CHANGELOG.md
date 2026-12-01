@@ -4,6 +4,16 @@ All notable changes to LAN Audio are documented in this file.
 
 The format follows Keep a Changelog, and this project uses `v<major.minor>` release tags.
 
+## [1.18] - 2026-12-01
+
+### Added — Master Gain / Preamp (issue #19)
+
+- Independent Android master gain control, 0 dB (off) to +30 dB, persisted across restarts; applied before both Oboe and AudioTrack sinks through the existing loudness normalizer, reusing its soft-clip limiter; no extra buffering in low-latency modes.
+- Stable snapshot exposes `master_gain_db`; settings UI adds a localized slider with limiter hint.
+
+### Notes
+
+- Main path `windows_loopback + v2_header + opus` and rollback `legacy_las1 + pcm16` unchanged; no protocol wire changes.
 ## [1.17] - 2026-05-25
 
 ### Added — AudioRelay-inspired resilience (reverse-engineered 0.27.5 Windows sample)

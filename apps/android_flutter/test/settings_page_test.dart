@@ -34,6 +34,8 @@ void main() {
       onToggleMic: () async {},
       loudnessNormalizationEnabled: false,
       onSetLoudnessNormalization: (_) {},
+      masterGainDb: 0.0,
+      onMasterGainChanged: (_) {},
       lang: 'en',
       onLangChanged: (_) {},
       onOpenPowerSavingGuide: () => guideOpens[0]++,

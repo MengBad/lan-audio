@@ -21,7 +21,7 @@ import 'ui/pages/power_saving_guide_page.dart';
 import 'ui/pages/settings_page.dart';
 import 'ui/widgets/mode_selector_widget.dart';
 
-const String kAppVersion = '1.17';
+const String kAppVersion = '1.18';
 const String kUiBuildTag = 'UI build: audio-console-dark-v$kAppVersion';
 const bool kUseBackgroundPlaybackService = true;
 
@@ -269,6 +269,7 @@ class _MainShellState extends State<MainShell> {
   int _eqHighDb = 0;
   bool _loudnessNormalizationEnabled = false;
   double _loudnessGainDb = 0.0;
+  double _masterGainDb = 0.0;
   int _reconnectAttempts = 0;
   int _reconnectDelayMs = 0;
   bool _experimentalPath = false;
@@ -526,6 +527,10 @@ class _MainShellState extends State<MainShell> {
       _loudnessNormalizationEnabled = snapshot.loudnessNormalizationEnabled;
       _loudnessGainDb =
           (metrics['loudness_gain_db'] as num?)?.toDouble() ?? _loudnessGainDb;
+      _masterGainDb =
+          (snapshot.eqSettings['master_gain_db'] as num?)?.toDouble() ??
+          (snapshot.metrics['master_gain_db'] as num?)?.toDouble() ??
+          _masterGainDb;
       _reconnectAttempts = snapshot.reconnectAttempts;
       _reconnectDelayMs = snapshot.reconnectDelayMs;
       _experimentalPath = snapshot.dataPlane == 'v2_header';
@@ -1527,6 +1532,26 @@ class _MainShellState extends State<MainShell> {
     }
   }
 
+  Future<void> _setMasterGain(double db) async {
+    final nextDb = db.clamp(0.0, 30.0).roundToDouble();
+    setState(() {
+      _masterGainDb = nextDb;
+    });
+    try {
+      await _platformChannel.invokeMethod('setMasterGain', {
+        'db': nextDb,
+      });
+    } catch (e) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _status =
+            '${tr('主增益设置失败', 'Master gain update failed')}: $e';
+      });
+    }
+  }
+
   List<int> _gapSeqs(int previous, int current) {
     final distance = (current - previous) & 0xFFFFFFFF;
     if (distance <= 1 || distance > 64) return const <int>[];
@@ -2000,6 +2025,8 @@ class _MainShellState extends State<MainShell> {
                 onToggleMic: _toggleMicCapture,
                 loudnessNormalizationEnabled: _loudnessNormalizationEnabled,
                 onSetLoudnessNormalization: _setLoudnessNormalization,
+                masterGainDb: _masterGainDb,
+                onMasterGainChanged: _setMasterGain,
                 lang: _lang == AppLang.zh ? 'zh' : 'en',
                 onLangChanged: (l) =>
                     setState(() => _lang = l == 'zh' ? AppLang.zh : AppLang.en),
@@ -2167,6 +2194,7 @@ class _MainShellState extends State<MainShell> {
       'udpBytes': '$_uiUdpBytes',
       'lastSeq': '${_uiLastSeq ?? '-'}',
       'audioTrackLatency': '${_uiAudioTrackLatencyMs ?? '-'} ms',
+      tr('主增益', 'Master gain'): '+${_masterGainDb.toStringAsFixed(0)} dB',
     };
   }
 }

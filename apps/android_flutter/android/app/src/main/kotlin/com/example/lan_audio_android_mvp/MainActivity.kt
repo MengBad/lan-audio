@@ -603,6 +603,17 @@ class MainActivity : FlutterActivity() {
                 result.success(null)
             }
 
+            "setMasterGain" -> {
+                val args = call.arguments as? Map<*, *> ?: emptyMap<String, Any?>()
+                val rawDb = (args["db"] as? Number)?.toDouble()
+                    ?: (args["master_gain_db"] as? Number)?.toDouble()
+                    ?: 0.0
+                val db = normalizeMasterGainDb(rawDb)
+                Log.i(logTag, "MethodChannel setMasterGain received db=$db")
+                PlaybackForegroundService.setMasterGain(applicationContext, db)
+                result.success(null)
+            }
+
             "setRemoteVolumePct" -> {
                 val args = call.arguments as? Map<*, *> ?: emptyMap<String, Any?>()
                 val pct = (args["volume_pct"] as? Number)?.toInt()?.coerceIn(0, 100) ?: -1

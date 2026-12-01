@@ -32,6 +32,7 @@ object PlaybackActions {
     const val EXTRA_EQ_MID_DB = "eq_mid_db"
     const val EXTRA_EQ_HIGH_DB = "eq_high_db"
     const val EXTRA_LOUDNESS_ENABLED = "loudness_enabled"
+    const val EXTRA_MASTER_GAIN_DB = "master_gain_db"
     const val EXTRA_MIC_HOST = "mic_host"
     const val EXTRA_REVERSE_PORT = "reverse_port"
 }
@@ -95,6 +96,20 @@ data class PlaybackEqSettings(
 data class LoudnessNormalizationSettings(
     val enabled: Boolean = false,
 )
+
+data class MasterGainSettings(val db: Double = 0.0) {
+    fun clamped(): MasterGainSettings = copy(db = normalizeMasterGainDb(db))
+
+    companion object {
+        const val MIN_DB = 0.0
+        const val MAX_DB = 30.0
+    }
+}
+
+fun normalizeMasterGainDb(db: Double): Double {
+    if (db.isNaN()) return MasterGainSettings.MIN_DB
+    return db.coerceIn(MasterGainSettings.MIN_DB, MasterGainSettings.MAX_DB)
+}
 
 enum class TransportHint {
     Wifi,
@@ -333,6 +348,7 @@ data class PlaybackSnapshot(
     val serverAppVersion: String? = null,
     val eqSettings: PlaybackEqSettings = PlaybackEqSettings(),
     val loudnessNormalizationEnabled: Boolean = false,
+    val masterGainDb: Double = 0.0,
     val reconnectAttempts: Int = 0,
     val reconnectDelayMs: Int = 0,
     val metrics: PlaybackMetrics = PlaybackMetrics(),
@@ -389,6 +405,7 @@ data class PlaybackSnapshot(
                 "highDb" to eqSettings.highDb,
             ),
             "loudnessNormalizationEnabled" to loudnessNormalizationEnabled,
+            "master_gain_db" to normalizeMasterGainDb(masterGainDb),
             "reconnectAttempts" to reconnectAttempts,
             "reconnectDelayMs" to reconnectDelayMs,
             "event_sync_enabled" to eventSyncEnabled,
@@ -481,6 +498,7 @@ data class StableServiceSnapshot(
     val eqEnabled: Boolean = false,
     val eqSettings: Map<String, Any?> = emptyMap(),
     val loudnessNormalizationEnabled: Boolean = false,
+    val masterGainDb: Double = 0.0,
     val reconnectAttempts: Int = 0,
     val reconnectDelayMs: Int = 0,
     val metrics: StableServiceMetrics = StableServiceMetrics(),
@@ -507,6 +525,7 @@ data class StableServiceSnapshot(
             "eq_enabled" to eqEnabled,
             "eq_settings" to eqSettings,
             "loudness_normalization_enabled" to loudnessNormalizationEnabled,
+            "master_gain_db" to normalizeMasterGainDb(masterGainDb),
             "reconnect_attempts" to reconnectAttempts,
             "reconnect_delay_ms" to reconnectDelayMs,
             "metrics" to mapOf(
@@ -610,6 +629,7 @@ fun PlaybackSnapshot.toStableServiceSnapshot(): StableServiceSnapshot {
             "high_db" to eqSettings.highDb,
         ),
         loudnessNormalizationEnabled = loudnessNormalizationEnabled,
+        masterGainDb = normalizeMasterGainDb(masterGainDb),
         reconnectAttempts = reconnectAttempts,
         reconnectDelayMs = reconnectDelayMs,
         metrics = StableServiceMetrics(

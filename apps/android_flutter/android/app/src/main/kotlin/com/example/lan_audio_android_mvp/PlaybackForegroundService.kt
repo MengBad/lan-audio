@@ -58,8 +58,10 @@ class PlaybackForegroundService : MediaSessionService() {
         sessionController = PlaybackSessionController(applicationContext, stateStore)
         val persistedEqSettings = loadPersistedEqSettings()
         val persistedLoudnessEnabled = loadPersistedLoudnessEnabled()
+        val persistedMasterGainDb = loadPersistedMasterGainDb()
         sessionController.setEqSettings(persistedEqSettings)
         sessionController.setLoudnessNormalization(persistedLoudnessEnabled)
+        PlaybackLoudnessNormalizer.setGlobalMasterGainDb(persistedMasterGainDb)
         player = ExoPlayer.Builder(this).build().apply {
             playWhenReady = false
             repeatMode = Player.REPEAT_MODE_OFF
@@ -79,6 +81,7 @@ class PlaybackForegroundService : MediaSessionService() {
                 serviceState = "idle",
                 eqSettings = persistedEqSettings,
                 loudnessNormalizationEnabled = persistedLoudnessEnabled,
+                masterGainDb = persistedMasterGainDb,
                 recentLog = "service_created",
             ),
         )
@@ -176,6 +179,13 @@ class PlaybackForegroundService : MediaSessionService() {
                 val maxBufferMs = intent.getIntExtra(PlaybackActions.EXTRA_MAX_BUFFER_MS, 300)
                 val pingIntervalMs = intent.getIntExtra(PlaybackActions.EXTRA_PING_INTERVAL_MS, 1000)
                 val eventSyncEnabled = intent.getBooleanExtra(PlaybackActions.EXTRA_EVENT_SYNC_ENABLED, false)
+                if (intent.hasExtra(PlaybackActions.EXTRA_MASTER_GAIN_DB)) {
+                    val nextDb = normalizeMasterGainDb(
+                        intent.getDoubleExtra(PlaybackActions.EXTRA_MASTER_GAIN_DB, 0.0),
+                    )
+                    persistMasterGainDb(nextDb)
+                    PlaybackLoudnessNormalizer.setGlobalMasterGainDb(nextDb)
+                }
                 sessionController.setOptions(
                     PlaybackOptions(
                         startBufferMs = startBufferMs,
@@ -689,6 +699,22 @@ class PlaybackForegroundService : MediaSessionService() {
             .apply()
     }
 
+    private fun loadPersistedMasterGainDb(): Double {
+        return normalizeMasterGainDb(
+            getSharedPreferences(PREFS_QUALITY_NAME, Context.MODE_PRIVATE)
+                .getFloat(KEY_MASTER_GAIN_DB, 0.0f)
+                .toDouble(),
+        )
+    }
+
+    private fun persistMasterGainDb(db: Double) {
+        val clamped = normalizeMasterGainDb(db)
+        getSharedPreferences(PREFS_QUALITY_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putFloat(KEY_MASTER_GAIN_DB, clamped.toFloat())
+            .apply()
+    }
+
     private fun schedulePlaybackRestore(reason: String) {
         try {
             val intent = Intent(this, PlaybackForegroundService::class.java)
@@ -735,6 +761,7 @@ class PlaybackForegroundService : MediaSessionService() {
         private const val KEY_EQ_MID_DB = "eq_mid_db"
         private const val KEY_EQ_HIGH_DB = "eq_high_db"
         private const val KEY_LOUDNESS_ENABLED = "loudness_enabled"
+        private const val KEY_MASTER_GAIN_DB = "master_gain_db"
         private const val FOREGROUND_TYPE_MEDIA_PLAYBACK_ONLY = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
         private const val FOREGROUND_TYPE_MEDIA_PLAYBACK_OR_MICROPHONE =
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
@@ -817,6 +844,13 @@ class PlaybackForegroundService : MediaSessionService() {
             val intent = Intent(context, PlaybackForegroundService::class.java)
                 .setAction(PlaybackActions.ACTION_SET_LOUDNESS)
                 .putExtra(PlaybackActions.EXTRA_LOUDNESS_ENABLED, enabled)
+            context.startService(intent)
+        }
+
+        fun setMasterGain(context: Context, db: Double) {
+            val intent = Intent(context, PlaybackForegroundService::class.java)
+                .setAction(PlaybackActions.ACTION_SET_OPTIONS)
+                .putExtra(PlaybackActions.EXTRA_MASTER_GAIN_DB, normalizeMasterGainDb(db))
             context.startService(intent)
         }
 

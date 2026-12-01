@@ -21,7 +21,7 @@
 
 ---
 
-Current version: `1.17`
+Current version: `1.18`
 
 ## Overview
 
@@ -158,6 +158,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\package_release.ps1 -Clean
 | [Roadmap](docs/roadmap.md) | Feature roadmap |
 | [Release Policy](docs/RELEASE_POLICY.md) | Versioning & release process |
 | [Maintenance Plan](docs/MAINTENANCE_PLAN.md) | Handover baseline, maintenance cadence, red lines |
+| [Update & Maintenance Plan](docs/UPDATE_AND_MAINTENANCE_PLAN.md) | Issue-driven roadmap and long-term maintenance cadence |
 
 > For Chinese documentation, see [README.zh-CN.md](README.zh-CN.md)
 
