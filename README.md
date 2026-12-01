@@ -21,7 +21,7 @@
 
 ---
 
-Current version: `1.18`
+Current version: `1.19`
 
 ## Overview
 

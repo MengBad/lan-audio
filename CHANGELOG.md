@@ -4,6 +4,16 @@ All notable changes to LAN Audio are documented in this file.
 
 The format follows Keep a Changelog, and this project uses `v<major.minor>` release tags.
 
+## [1.19] - 2026-12-01
+
+### Added — Windows startup options (issue #20)
+
+- Two independent Windows desktop settings: "Start with Windows" (user-level Startup-folder shortcut, no admin rights) and "Auto-start streaming on launch" (loads saved config, starts capture/discovery without clicking Start, keeps the server running while waiting for a client). Manual Start/Stop remains available.
+- Settings persist in the Tauri app config directory (`settings.json`); startup shortcut is added/removed with the toggle.
+
+### Notes
+
+- Main path `windows_loopback + v2_header + opus` and rollback `legacy_las1 + pcm16` unchanged; no protocol changes.
 ## [1.18] - 2026-12-01
 
 ### Added — Master Gain / Preamp (issue #19)

@@ -2,8 +2,8 @@
 
 ## Current Position (v1.16.1)
 
-- Current version (short version): `1.18`
-- Latest release: `v1.18`
+- Current version (short version): `1.19`
+- Latest release: `v1.19`
 - Default runtime path: `windows_loopback + v2_header + opus`
 - Maintained rollback path: `legacy_las1 + pcm16`
 - Supported transports: `wifi`, `usb`

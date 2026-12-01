@@ -112,6 +112,8 @@ struct DesktopSnapshot {
     loopback_v2_header_gray_enabled: bool,
     fallback_to_synthetic: bool,
     capture_dump_wav: bool,
+    start_with_windows: bool,
+    auto_start_streaming: bool,
     local_ip: String,
     ws_port: u16,
     udp_port: u16,
@@ -148,6 +150,8 @@ struct DesktopServiceConfig {
     allow_loopback_v2_header_gray: bool,
     fallback_to_synthetic: bool,
     capture_dump_wav: bool,
+    start_with_windows: bool,
+    auto_start_streaming: bool,
     reverse_channel_enabled: bool,
     ws_port: u16,
     udp_port: u16,
@@ -166,6 +170,8 @@ impl Default for DesktopServiceConfig {
             fallback_to_synthetic: cfg.audio_source_fallback_to_synthetic,
             capture_dump_wav: cfg.capture_debug_dump_wav,
             reverse_channel_enabled: true,
+            start_with_windows: false,
+            auto_start_streaming: false,
             ws_port: cfg.ws_bind.port(),
             udp_port: cfg.udp_bind.port(),
             current_audio_mode: cfg.current_audio_mode,
@@ -182,6 +188,10 @@ struct ServiceSettingsInput {
     allow_loopback_v2_header_gray: bool,
     fallback_to_synthetic: bool,
     capture_dump_wav: bool,
+    #[serde(default)]
+    start_with_windows: bool,
+    #[serde(default)]
+    auto_start_streaming: bool,
 }
 
 struct RunningService {
@@ -358,6 +368,8 @@ fn get_desktop_snapshot(state: State<'_, AppState>) -> DesktopSnapshot {
         loopback_v2_header_gray_enabled: cfg.allow_loopback_v2_header_gray,
         fallback_to_synthetic: cfg.fallback_to_synthetic,
         capture_dump_wav: cfg.capture_dump_wav,
+        start_with_windows: cfg.start_with_windows,
+        auto_start_streaming: cfg.auto_start_streaming,
         local_ip: local_ip.clone(),
         ws_port: cfg.ws_port,
         udp_port: cfg.udp_port,
@@ -599,6 +611,7 @@ fn restart_service(state: State<'_, AppState>) -> Result<DesktopSnapshot, String
 
 #[tauri::command]
 fn update_service_settings(
+    app: AppHandle,
     state: State<'_, AppState>,
     settings: ServiceSettingsInput,
 ) -> Result<DesktopSnapshot, String> {
@@ -615,11 +628,20 @@ fn update_service_settings(
         guard.config.allow_loopback_v2_header_gray = settings.allow_loopback_v2_header_gray;
         guard.config.fallback_to_synthetic = settings.fallback_to_synthetic;
         guard.config.capture_dump_wav = settings.capture_dump_wav;
+        guard.config.start_with_windows = settings.start_with_windows;
+        guard.config.auto_start_streaming = settings.auto_start_streaming;
         matches!(
             guard.status,
             ServiceStatus::Running | ServiceStatus::Starting
         )
     };
+
+    persist_startup_options(
+        &app,
+        settings.start_with_windows,
+        settings.auto_start_streaming,
+    );
+    apply_windows_startup_shortcut(settings.start_with_windows);
 
     push_log(
         &state.logs,
@@ -969,6 +991,66 @@ fn spawn_update_check(
     });
 }
 
+// --- Startup options (issue #20) -------------------------------------------
+fn settings_path(app: &AppHandle) -> Option<PathBuf> {
+    app.path()
+        .app_config_dir()
+        .ok()
+        .map(|dir| dir.join("settings.json"))
+}
+
+fn persist_startup_options(app: &AppHandle, start_with_windows: bool, auto_start_streaming: bool) {
+    let Some(path) = settings_path(app) else {
+        return;
+    };
+    let _ = fs::create_dir_all(path.parent().unwrap_or(path.as_path()));
+    let mut value: serde_json::Value = fs::read_to_string(&path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or(serde_json::json!({}));
+    value["start_with_windows"] = serde_json::json!(start_with_windows);
+    value["auto_start_streaming"] = serde_json::json!(auto_start_streaming);
+    if let Ok(text) = serde_json::to_string_pretty(&value) {
+        let _ = fs::write(&path, text);
+    }
+}
+
+fn load_startup_options(app: &AppHandle) -> (bool, bool) {
+    let Some(path) = settings_path(app) else {
+        return (false, false);
+    };
+    let value: serde_json::Value = fs::read_to_string(&path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or(serde_json::json!({}));
+    (
+        value["start_with_windows"].as_bool().unwrap_or(false),
+        value["auto_start_streaming"].as_bool().unwrap_or(false),
+    )
+}
+
+// User-level startup via the Startup folder: no admin rights, no registry feature.
+fn apply_windows_startup_shortcut(enable: bool) {
+    let Ok(appdata) = std::env::var("APPDATA") else {
+        return;
+    };
+    let startup = PathBuf::from(appdata)
+        .join("Microsoft")
+        .join("Windows")
+        .join("Start Menu")
+        .join("Programs")
+        .join("Startup");
+    let shortcut = startup.join("LAN Audio.cmd");
+    if !enable {
+        let _ = fs::remove_file(&shortcut);
+        return;
+    }
+    let _ = fs::create_dir_all(&startup);
+    let exe = std::env::current_exe().unwrap_or_default();
+    let script = format!("@echo off\r\nstart \"\" \"{}\"\r\n", exe.display());
+    let _ = fs::write(&shortcut, script);
+}
+
 fn spawn_silent_startup_update_check(app: &AppHandle, update_state: Arc<Mutex<UpdateState>>) {
     let handle = app.clone();
     thread::spawn(move || {
@@ -1081,6 +1163,18 @@ pub fn run() {
         })
         .setup(|app| {
             let state = app.state::<AppState>();
+            let (start_with_windows, auto_start_streaming) = load_startup_options(app.handle());
+            apply_windows_startup_shortcut(start_with_windows);
+            {
+                let mut guard = state.inner.lock().expect("state lock");
+                guard.config.start_with_windows = start_with_windows;
+                guard.config.auto_start_streaming = auto_start_streaming;
+            }
+            if auto_start_streaming {
+                if let Err(err) = start_service_impl(&state) {
+                    push_log(&state.logs, format!("auto start failed: {err}"));
+                }
+            }
             spawn_silent_startup_update_check(app.handle(), Arc::clone(&state.update_state));
             setup_tray_menu(app)?;
             Ok(())

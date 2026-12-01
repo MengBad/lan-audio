@@ -1,6 +1,6 @@
 [package]
 name = "lan_audio_desktop"
-version = "1.18.0"
+version = "1.19.0"
 edition = "2021"
 license = "MIT"
 

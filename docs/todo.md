@@ -2,8 +2,8 @@
 
 ## Release State
 
-- Current version (short version): `1.18`
-- Latest release: `v1.18`
+- Current version (short version): `1.19`
+- Latest release: `v1.19`
 - Release gate: `allow_release`
 - Main path: `windows_loopback + v2_header + opus`
 - Rollback path: `legacy_las1 + pcm16`
