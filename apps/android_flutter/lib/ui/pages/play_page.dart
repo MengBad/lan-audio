@@ -130,9 +130,11 @@ class PlayPage extends StatelessWidget {
                       ? Icons.error
                       : Icons.wifi_off,
               size: 40,
-              color: isPlaying || consoleState == ConsoleUiState.error
-                  ? Colors.white
-                  : AudioConsoleColors.text2,
+              color: isPlaying
+                  ? AudioConsoleColors.bg
+                  : consoleState == ConsoleUiState.error
+                      ? AudioConsoleColors.text
+                      : AudioConsoleColors.text2,
             ),
           ),
           const SizedBox(height: 16),

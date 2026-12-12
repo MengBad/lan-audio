@@ -115,7 +115,7 @@ class _LatencyChartWidgetState extends State<LatencyChartWidget> {
                   ),
                   const SizedBox(width: 10),
                   _LegendDot(
-                    color: const Color(0xFF60A5FA),
+                    color: AudioConsoleColors.info,
                     label: tr('基线', 'Base'),
                     dashed: true,
                   ),
@@ -229,7 +229,7 @@ class _LatencyAreaPainter extends CustomPainter {
   final int maxSamples;
 
   static const Color currentColor = AudioConsoleColors.teal;
-  static const Color baselineColor = Color(0xFF60A5FA);
+  static const Color baselineColor = AudioConsoleColors.info;
   static const Color gridColor = Color.fromRGBO(255, 255, 255, 0.05);
   static const Color axisLabelColor = AudioConsoleColors.text3;
 

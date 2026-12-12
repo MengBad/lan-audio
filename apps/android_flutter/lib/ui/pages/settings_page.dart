@@ -615,26 +615,9 @@ class SettingsPage extends StatelessWidget {
           style: AudioConsoleType.body(color: AudioConsoleColors.text2),
         ),
         const SizedBox(height: AudioConsoleSpacing.xs),
-        Row(
-          children: [
-            CapsuleButton(
-              label: tr('浅色', 'Light'),
-              selected: false,
-              onTap: () {},
-            ),
-            const SizedBox(width: AudioConsoleSpacing.xs),
-            CapsuleButton(
-              label: tr('深色', 'Dark'),
-              selected: true, // Only dark theme exists currently
-              onTap: () {},
-            ),
-            const SizedBox(width: AudioConsoleSpacing.xs),
-            CapsuleButton(
-              label: tr('自动', 'Auto'),
-              selected: false,
-              onTap: () {},
-            ),
-          ],
+        Text(
+          tr('当前仅提供深色主题', 'Dark theme only for now'),
+          style: AudioConsoleType.caption(),
         ),
 
         const SizedBox(height: AudioConsoleSpacing.lg),

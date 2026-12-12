@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+
 import '../services/mic_capture_service.dart';
+import 'audio_console_theme.dart';
 
 class MicStatusWidget extends StatefulWidget {
   final MicCaptureService service;
@@ -84,13 +86,13 @@ class _MicStatusWidgetState extends State<MicStatusWidget>
   Color _statusColor() {
     switch (widget.service.status) {
       case MicStatus.streaming:
-        return const Color(0xFFFF4444);
+        return AudioConsoleColors.error;
       case MicStatus.connecting:
-        return const Color(0xFFFFB300);
+        return AudioConsoleColors.amber;
       case MicStatus.error:
-        return const Color(0xFFFF4444);
+        return AudioConsoleColors.error;
       case MicStatus.off:
-        return const Color(0xFF6B7A99);
+        return AudioConsoleColors.text3;
     }
   }
 
@@ -150,7 +152,7 @@ class _MicStatusWidgetState extends State<MicStatusWidget>
                 onChanged: (_) async {
                   await widget.onToggle();
                 },
-                activeThumbColor: const Color(0xFFFF4444),
+                activeThumbColor: AudioConsoleColors.error,
               ),
             ),
           ],
@@ -170,8 +172,8 @@ class _MicStatusWidgetState extends State<MicStatusWidget>
                       margin: const EdgeInsets.symmetric(horizontal: 1),
                       decoration: BoxDecoration(
                         color: active
-                            ? const Color(0xFF00D4AA)
-                            : const Color(0xFF1A2035).withValues(alpha: 0.3),
+                            ? AudioConsoleColors.teal
+                            : AudioConsoleColors.bg3.withValues(alpha: 0.3),
                         borderRadius: BorderRadius.circular(1),
                       ),
                     ),
@@ -184,7 +186,7 @@ class _MicStatusWidgetState extends State<MicStatusWidget>
           Text(
             widget.isZh ? '正在推送到 PC' : 'Streaming to PC',
             style: TextStyle(
-              color: const Color(0xFF00D4AA).withValues(alpha: 0.8),
+              color: AudioConsoleColors.teal.withValues(alpha: 0.8),
               fontSize: 10,
             ),
           ),
@@ -194,7 +196,7 @@ class _MicStatusWidgetState extends State<MicStatusWidget>
             padding: const EdgeInsets.only(top: 2),
             child: Text(
               widget.isZh ? '连接中...' : 'Connecting...',
-              style: const TextStyle(color: Color(0xFFFFB300), fontSize: 10),
+              style: const TextStyle(color: AudioConsoleColors.amber, fontSize: 11),
             ),
           ),
         if (widget.service.status == MicStatus.error)
@@ -202,7 +204,7 @@ class _MicStatusWidgetState extends State<MicStatusWidget>
             padding: const EdgeInsets.only(top: 2),
             child: Text(
               'Error: ${widget.service.errorMessage}',
-              style: const TextStyle(color: Color(0xFFFF4444), fontSize: 10),
+              style: const TextStyle(color: AudioConsoleColors.errorText, fontSize: 11),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),

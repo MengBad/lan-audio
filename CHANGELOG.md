@@ -4,6 +4,19 @@ All notable changes to LAN Audio are documented in this file.
 
 The format follows Keep a Changelog, and this project uses `v<major.minor>` release tags.
 
+## [1.20] - 2026-12-12
+
+### Changed — UI spec P0/P2 (fonts, tokens, honesty)
+
+- Registered DM Sans + IBM Plex Mono in `pubspec.yaml`; fonts now actually load on Android (previous build used system fonts despite theme referencing them). Bundled the same fonts into the Tauri desktop UI with local `@font-face` so both ends render identically offline.
+- Desktop CSS converted to a single token system (`--error-text`, `--danger-solid`, `--info`, `--sp-*`, `--r-*`, `--dur-*`) with legacy aliases; added `:focus-visible` ring and `prefers-reduced-motion` handling.
+- Android theme: `text3` raised to `#6B7789` (contrast), caption 10→11px, added `errorText`/`dangerSolid`/`info` tokens, `Spacing.xxl`. Status-orb playing icon now uses the dark bg token for ≥3:1 contrast.
+- Removed all out-of-token `Color(0x…)` usage from widgets/main.dart (grep clean outside theme/status). Replaced the fake theme selector (three empty `onTap`s) with an honest "Dark theme only for now" label.
+- Docs: architecture/roadmap/known_issues titles aligned to v1.19.
+
+### Notes
+
+- Main path `windows_loopback + v2_header + opus` and rollback `legacy_las1 + pcm16` unchanged; no protocol/codec changes.
 ## [1.19] - 2026-12-01
 
 ### Added — Windows startup options (issue #20)

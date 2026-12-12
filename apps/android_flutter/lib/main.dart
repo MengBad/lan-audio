@@ -21,7 +21,7 @@ import 'ui/pages/power_saving_guide_page.dart';
 import 'ui/pages/settings_page.dart';
 import 'ui/widgets/mode_selector_widget.dart';
 
-const String kAppVersion = '1.19';
+const String kAppVersion = '1.20';
 const String kUiBuildTag = 'UI build: audio-console-dark-v$kAppVersion';
 const bool kUseBackgroundPlaybackService = true;
 
@@ -2061,14 +2061,14 @@ class _MainShellState extends State<MainShell> {
                     padding:
                         const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF1A2035),
+                      color: AudioConsoleColors.bg3,
                       borderRadius: BorderRadius.circular(20),
                     ),
                     child: Text(
                       '${_isZh ? '音量' : 'Vol'}: $_androidVolumePct%',
                       style: const TextStyle(
-                        color: Color(0xFF00D4AA),
-                        fontFamily: 'monospace',
+                        color: AudioConsoleColors.teal,
+                        fontFamily: AudioConsoleType.monoFamily,
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
                       ),

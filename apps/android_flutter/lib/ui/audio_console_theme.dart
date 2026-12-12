@@ -11,9 +11,12 @@ class AudioConsoleColors {
   static const Color tealGlow = Color.fromRGBO(0, 212, 170, 0.25);
   static const Color amber = Color(0xFFF59E0B);
   static const Color error = Color(0xFFEF4444);
+  static const Color errorText = Color(0xFFF87171);
+  static const Color dangerSolid = Color(0xFFDC2626);
+  static const Color info = Color(0xFF60A5FA);
   static const Color text = Color(0xFFF0F2F7);
   static const Color text2 = Color(0xFF8892A4);
-  static const Color text3 = Color(0xFF4A5568);
+  static const Color text3 = Color(0xFF6B7789);
   static const Color border = Color.fromRGBO(255, 255, 255, 0.07);
   static const Color borderStrong = Color.fromRGBO(255, 255, 255, 0.12);
 
@@ -30,6 +33,7 @@ class AudioConsoleSpacing {
   static const double md = 12;
   static const double lg = 16;
   static const double xl = 20;
+  static const double xxl = 24;
 }
 
 class AudioConsoleRadius {
@@ -89,10 +93,10 @@ class AudioConsoleType {
         color: color,
       );
 
-  static TextStyle caption({Color color = AudioConsoleColors.text3}) =>
+  static TextStyle caption({Color color = AudioConsoleColors.text2}) =>
       TextStyle(
         fontFamily: sansFamily,
-        fontSize: 10,
+        fontSize: 11,
         color: color,
         letterSpacing: 0.8,
         fontWeight: FontWeight.w500,
@@ -120,7 +124,7 @@ class AudioConsoleType {
       );
 
   static TextStyle debugConsole(
-          {Color color = const Color(0xFF8FF7D6),
+          {Color color = AudioConsoleColors.teal,
           FontWeight fontWeight = FontWeight.w400}) =>
       TextStyle(
         fontFamily: monoFamily,
