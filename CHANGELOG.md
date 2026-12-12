@@ -14,7 +14,7 @@ The format follows Keep a Changelog, and this project uses `v<major.minor>` rele
 - Removed all out-of-token `Color(0x…)` usage from widgets/main.dart (grep clean outside theme/status). Replaced the fake theme selector (three empty `onTap`s) with an honest "Dark theme only for now" label.
 - Docs: architecture/roadmap/known_issues titles aligned to v1.19.
 
-### Notes
+
 
 - Main path `windows_loopback + v2_header + opus` and rollback `legacy_las1 + pcm16` unchanged; no protocol/codec changes.
 ## [1.19] - 2026-12-01

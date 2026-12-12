@@ -1,6 +1,6 @@
 # Known Issues
 
-> 更新：2026-12-12，基线 `v1.20`。状态与派工见 `docs/MAINTENANCE_PLAN.md`。本文件只登记"仍存在/未验证"，不把未验证写成已稳定。
+> 更新：2026-12-13，基线 `v1.20`。状态与派工见 `docs/MAINTENANCE_PLAN.md`。本文件只登记"仍存在/未验证"，不把未验证写成已稳定。
 
 ## 仍待验证（影响发布判断）
 
@@ -26,6 +26,18 @@
 - Flutter 首次运行需 `LOCALAPPDATA` / `PUB_CACHE` 环境变量；本轮已用显式值跑通 `flutter analyze` 与全套 `flutter test`。
 - AGP 8.3.2 对 compileSdk 36 有兼容性提示，Kotlin 1.9.22 有未来弃用提示；不阻塞 `assembleDebug`，后续升级 AGP/Kotlin。
 - 若旧 `desktop_headless.exe` 仍在运行，再次启动会 UDP 端口占用（os error 10048）；先结束旧进程。
+
+
+## UI 视觉验收（T12，2026-12-13，MuMu 模拟器）
+
+v1.20 debug 构建（versionName 1.20.0，logcat `ui_build audio-console-dark-v1.20`）在 MuMu 模拟器（1080×1920/480dpi）逐屏截图核验，基线存于 `artifacts/ui_baseline/android/v120_*.png`：
+
+- **Play 空闲**：状态球 + 未连接 chip（teal）、四档模式选择器、唯一实心 teal 主按钮、"停止播放"暗红描边、3-tab 底栏——无溢出、无截断。
+- **Connect**：三段选择器（自动发现/手动输入/USB）、扫描按钮、spinner、空状态指引文案正常。
+- **Settings 三屏**：codec chip 含"自动"、事件同步补包开关（v1.17）、主增益 slider 显示 `+0 dB` 与限幅提示（v1.18）、EQ 四预设、响度标准化、**主题区已无假按钮**（仅"当前仅提供深色主题"标签，T11 生效）、版本行 1.20、后台播放入口、语言切换、调试信息折叠。
+- **token 生效**：截图取色确认 teal `#00D4AA`、深色 `#0C0F14`、surface `#1E2433`、白字均在渲染；DEBUG 角标仅在 debug 构建出现。
+
+**口径说明**：模拟器截图 ≠ 真机实测；字体（DM Sans/IBM Plex Mono）已注册并在测试中加载，但字形是否与设计稿逐像素一致仍需真机比对。长稳/延迟/USB direct 三项真机样本仍为未验证。
 
 ## 已完成 / 不再列为问题
 
