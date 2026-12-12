@@ -4,6 +4,19 @@ All notable changes to LAN Audio are documented in this file.
 
 The format follows Keep a Changelog, and this project uses `v<major.minor>` release tags.
 
+## [1.21] - 2026-12-13
+
+### Changed — UI spec P1 component consistency
+
+- Android `CapsuleButton`: Material + InkWell + Semantics(button/selected), min height 44, pill radius, unselected border text3@30%.
+- `ModeSelectorWidget`: single-row adaptive layout (equal-width → natural-width → horizontal scroll), never wraps, no vertical overflow at any width; 360dp/540dp widget tests added (6 new tests).
+- Desktop: "stop streaming" is now a danger-outline button (matches Android), primary button 40px, card radius 14 / button 10, latency card uses bg2; select and checkbox custom-drawn; section-title emojis replaced with inline SVG icons; update/error/safe-mode messages unified into a single priority banner.
+- T14: `index_full.html` archived to `legacy_index_full.html` (reference only).
+- Design specs committed: `docs/ui_design_spec.md`, `docs/architecture_design_spec.md`.
+
+### Verified — T12 visual acceptance on MuMu
+
+- v1.21 debug build verified screen-by-screen on MuMu emulator: Play idle (mode capsules single-row, no overflow — an earlier Wrap variant caused a 139px bottom overflow caught by screenshot review and fixed), Connect, Settings×3. Token colors confirmed rendering. Caveat: emulator screenshots are not real-device evidence.
 ## [1.20] - 2026-12-12
 
 ### Changed — UI spec P0/P2 (fonts, tokens, honesty)

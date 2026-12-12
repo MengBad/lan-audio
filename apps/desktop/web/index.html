@@ -52,43 +52,72 @@
       }
       .title { font-size: 15px; font-weight: 600; letter-spacing: -0.2px; }
       .lang-toggle {
-        background: var(--panel);
+        appearance: none;
+        -webkit-appearance: none;
+        background: var(--surface);
         color: var(--text);
-        border: 1px solid rgba(255,255,255,0.14);
+        border: 1px solid var(--border-strong);
         border-radius: 6px;
+        height: 32px;
         font-size: 12px;
-        padding: 4px 8px;
+        padding: 0 26px 0 10px;
         cursor: pointer;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238892A4' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+        background-repeat: no-repeat;
+        background-position: right 8px center;
       }
+      .lang-toggle:focus { outline: none; border-color: var(--teal); box-shadow: 0 0 0 2px rgba(0,212,170,0.35); }
       .lang-toggle:focus { outline: 1px solid var(--accent); }
 
-      /* Update banner */
-      .update-banner {
+      /* Banner (§6.8): error / safe-mode / update, max 1 per screen */
+      .banner {
         display: none;
         align-items: center;
         gap: 8px;
         font-size: 12px;
         margin-bottom: 8px;
-        color: var(--accent);
+        padding: 8px 12px;
+        border: 1px solid;
+        border-radius: 10px;
       }
-      .update-banner.visible { display: flex; }
-      .update-banner button {
+      .banner.visible { display: flex; }
+      .banner .banner-icon { flex-shrink: 0; display: inline-flex; }
+      .banner .banner-icon svg { display: block; }
+      .banner button {
         margin-left: auto;
         background: transparent;
-        border: 1px solid rgba(0,212,170,0.35);
-        border-radius: 5px;
-        color: var(--accent);
+        border: none;
+        color: inherit;
         font-size: 11px;
-        padding: 2px 8px;
+        font-weight: 500;
+        padding: 2px 4px;
         cursor: pointer;
+        flex-shrink: 0;
+      }
+      .banner.banner-update {
+        border-color: rgba(0,212,170,0.30);
+        background: rgba(0,212,170,0.12);
+        color: var(--teal);
+      }
+      .banner.banner-error {
+        border-color: rgba(239,68,68,0.30);
+        background: rgba(239,68,68,0.12);
+        color: var(--error-text);
+      }
+      .banner.banner-safemode {
+        border-color: rgba(245,158,11,0.30);
+        background: rgba(245,158,11,0.12);
+        color: var(--amber);
       }
 
       /* Card grouping */
       .card {
         background: var(--panel);
         border: 1px solid var(--line);
-        border-radius: 10px;
+        border-radius: var(--r-card);
         padding: 12px 14px;
+        margin-bottom: 8px;
+      }
         margin-bottom: 8px;
       }
       .card.hero-card { padding: 14px; }
@@ -101,6 +130,9 @@
         letter-spacing: 0.6px;
         margin-bottom: 6px;
       }
+      .sec-icon { display: inline-flex; vertical-align: -3px; color: var(--text2); }
+      .sec-icon.active { color: var(--teal); }
+      .sec-icon svg { display: block; width: 16px; height: 16px; stroke-width: 1.5; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
 
       /* Status row */
       .row-status {
@@ -166,9 +198,9 @@
       /* Primary action */
       .primary {
         width: 100%;
-        height: 36px;
+        height: 40px;
         border: 0;
-        border-radius: 8px;
+        border-radius: var(--r-button);
         background: var(--accent);
         color: #07110f;
         font-size: 13px;
@@ -179,7 +211,12 @@
       }
       .primary:hover { opacity: 0.9; }
       .primary:disabled { opacity: 0.4; cursor: not-allowed; }
-      .primary.stop { background: var(--error); color: #fff; }
+      .primary.stop {
+        background: rgba(239,68,68,0.10);
+        color: var(--error-text);
+        border: 1px solid rgba(239,68,68,0.30);
+        border-radius: var(--r-card);
+      }
 
       .muted { color: var(--muted); font-size: 12px; }
       .error-text { color: var(--error); font-size: 12px; margin-top: 8px; }
@@ -217,17 +254,23 @@
         font-size: 13px;
       }
       .field select {
-        background: var(--panel);
+        appearance: none;
+        -webkit-appearance: none;
+        background: var(--surface);
         color: var(--text);
-        border: 1px solid rgba(255,255,255,0.14);
+        border: 1px solid var(--border-strong);
         border-radius: 6px;
-        padding: 4px 10px;
+        height: 32px;
+        padding: 0 28px 0 10px;
         font-size: 12px;
+        font-family: var(--font-ui);
         min-width: 130px;
         cursor: pointer;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238892A4' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+        background-repeat: no-repeat;
+        background-position: right 9px center;
       }
-      .field select:focus { outline: 1px solid var(--accent); border-color: var(--accent); }
-      .field select:disabled { opacity: 0.5; cursor: not-allowed; }
+      .field select:focus { outline: none; border-color: var(--teal); box-shadow: 0 0 0 2px rgba(0,212,170,0.35); }
       .field-toggle {
         display: flex;
         align-items: center;
@@ -237,8 +280,29 @@
         cursor: pointer;
       }
       .field-toggle input[type="checkbox"] {
-        accent-color: var(--accent);
-        width: 14px; height: 14px;
+        appearance: none;
+        -webkit-appearance: none;
+        flex-shrink: 0;
+        width: 28px; height: 16px;
+        border-radius: 8px;
+        background: var(--surface2);
+        border: 1px solid var(--border-strong);
+        position: relative;
+        cursor: pointer;
+        transition: background var(--dur-fast);
+      }
+      .field-toggle input[type="checkbox"]::after {
+        content: '';
+        position: absolute;
+        top: 1px; left: 1px;
+        width: 12px; height: 12px;
+        border-radius: 50%;
+        background: var(--text2);
+        transition: transform var(--dur-fast), background var(--dur-fast);
+      }
+      .field-toggle input[type="checkbox"]:checked { background: var(--teal); border-color: var(--teal); }
+      .field-toggle input[type="checkbox"]:checked::after { transform: translateX(12px); background: #07110f; }
+      .field-toggle input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
       }
 
       /* Debug section */
@@ -309,8 +373,9 @@
 
       /* Latency comparison card */
       .latency-card {
-        background: #131720;
+        background: var(--bg2);
         border: 1px solid var(--line);
+        border-radius: var(--r-button);
         border-radius: 8px;
         padding: 8px 10px 6px;
       }
@@ -462,8 +527,9 @@
         </select>
       </div>
 
-      <!-- Update banner -->
-      <div class="update-banner" id="updateBanner">
+      <!-- Banner (§6.8): error > safe-mode > update, max 1 per screen -->
+      <div class="banner" id="updateBanner" role="status">
+        <span class="banner-icon" id="bannerIcon" aria-hidden="true"></span>
         <span id="updateBannerText"></span>
         <button id="updateBannerBtn" type="button"></button>
       </div>
@@ -515,7 +581,7 @@
 
       <!-- Mic / Virtual Device Status (hidden by default, shown when relevant) -->
       <div class="card is-hidden" id="micCard">
-        <div class="section-title">🎤 <span id="micCardTitle">麦克风反向通道</span></div>
+        <div class="section-title"><span class="sec-icon" data-icon="mic" aria-hidden="true"></span> <span id="micCardTitle">麦克风反向通道</span></div>
         <div class="usb-row">状态: <strong id="micStatusText">未激活</strong></div>
         <div class="usb-row" id="micWarningRow" style="display:none;color:var(--warn);">
           <span id="micWarningText"></span>
@@ -528,7 +594,7 @@
 
       <!-- Android volume (reverse channel) -->
       <div class="card is-hidden" id="volumeCard">
-        <div class="section-title">🔊 <span id="volumeCardTitle"></span></div>
+        <div class="section-title"><span class="sec-icon" data-icon="volume" aria-hidden="true"></span> <span id="volumeCardTitle"></span></div>
         <div class="control-row">
           <span class="label" id="androidVolumeLabel"></span>
           <input class="volume-slider" id="androidVolumeRange" type="range" min="0" max="100" step="1" />
@@ -662,6 +728,8 @@
           safeModeEnable: '切回安全模式',
           safeModeDisable: '恢复推荐路径',
           safeModeHint: '回滚到 legacy_las1 + pcm16,用于排障',
+          bannerRetry: '重试',
+          safeModeBanner: '安全模式（兼容通道）：legacy_las1 + pcm16',
           rollbackConfirm: '切换到回滚模式将使用 PCM16 编码,延迟更高但兼容性更好。\n确认切换?',
           qrTitle: '扫码连接',
           qrSubtitle: 'Android 端扫码后会自动填入并连接。',
@@ -806,6 +874,8 @@
           safeModeEnable: 'Switch to safe mode',
           safeModeDisable: 'Restore recommended path',
           safeModeHint: 'Rollback to legacy_las1 + pcm16 for troubleshooting',
+          bannerRetry: 'Retry',
+          safeModeBanner: 'Safe mode (compat channel): legacy_las1 + pcm16',
           rollbackConfirm: 'Switching to rollback mode uses PCM16 encoding. Latency is higher, but compatibility is better.\nContinue?',
           qrTitle: 'Scan to connect',
           qrSubtitle: 'Scan from Android to fill and connect automatically.',
@@ -937,6 +1007,10 @@
       };
 
       const state = {
+        bannerError: '',
+        isSafeMode: false,
+        updateVersion: null,
+        updateReleaseUrl: null,
         lang: navigator.language && navigator.language.toLowerCase().startsWith('zh') ? 'zh' : 'en',
         snapshot: null,
         busy: false,
@@ -1046,10 +1120,62 @@
         document.getElementById('firewallGuideBody').textContent = guidance.body;
       }
 
+      // --- §6.8 banner: max 1 per screen, priority error > safe-mode > update ---
+      const bannerIcons = {
+        error: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6.2"/><path d="M8 5v3.6"/><circle cx="8" cy="11" r="0.4" fill="currentColor"/></svg>',
+        safemode: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8l5.2 2.3v3.4c0 3.2-2.2 5.6-5.2 6.7-3-1.1-5.2-3.5-5.2-6.7V4.1z"/></svg>',
+        update: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9"/><path d="M13.7 1.5v3h-3"/></svg>',
+      };
+      let bannerPriority = null; // which banner currently owns the slot
+      function showBanner(type, text, btnLabel) {
+        bannerPriority = type;
+        const banner = document.getElementById('updateBanner');
+        const icon = document.getElementById('bannerIcon');
+        banner.classList.remove('banner-update', 'banner-error', 'banner-safemode');
+        banner.classList.add('banner-' + type, 'visible');
+        icon.innerHTML = bannerIcons[type] || '';
+        document.getElementById('updateBannerText').textContent = text;
+        const btn = document.getElementById('updateBannerBtn');
+        btn.textContent = btnLabel || '';
+        btn.style.display = btnLabel ? '' : 'none';
+      }
+      function hideBanner(type) {
+        if (bannerPriority !== type) return;
+        bannerPriority = null;
+        const banner = document.getElementById('updateBanner');
+        banner.classList.remove('visible', 'banner-update', 'banner-error', 'banner-safemode');
+        document.getElementById('updateBannerText').textContent = '';
+        document.getElementById('bannerIcon').innerHTML = '';
+        document.getElementById('updateBannerBtn').style.display = '';
+      }
+      function renderBanner() {
+        if (state.bannerError) {
+          showBanner('error', state.bannerError, t('bannerRetry'));
+          return;
+        }
+        if (state.isSafeMode) {
+          showBanner('safemode', t('safeModeBanner'), t('safeModeDisable'));
+          return;
+        }
+        if (state.updateVersion) {
+          showBanner('update', trf('updateBannerText', { version: state.updateVersion }), t('updateBannerBtn'));
+          return;
+        }
+        bannerPriority = null;
+        const banner = document.getElementById('updateBanner');
+        banner.classList.remove('visible', 'banner-update', 'banner-error', 'banner-safemode');
+        document.getElementById('updateBannerText').textContent = '';
+        document.getElementById('bannerIcon').innerHTML = '';
+        const btn = document.getElementById('updateBannerBtn');
+        btn.style.display = '';
+        btn.textContent = t('updateBannerBtn');
+      }
       function setErrorText(value) {
         const text = value || '';
+        state.bannerError = text;
         document.getElementById('errorText').textContent = text;
         renderFirewallGuidance(text);
+        renderBanner();
       }
 
       function num(value) {
@@ -1164,6 +1290,16 @@
         });
       }
 
+      const SECTION_ICONS = {
+        mic: '<svg viewBox="0 0 16 16"><rect x="6" y="1.5" width="4" height="8" rx="2"/><path d="M3.5 7.5a4.5 4.5 0 0 0 9 0"/><path d="M8 12v2.5"/></svg>',
+        volume: '<svg viewBox="0 0 16 16"><path d="M2.5 6v4h2.8L9 13V3L5.3 6z"/><path d="M11.5 5.5a3.5 3.5 0 0 1 0 5"/><path d="M13.2 3.8a6 6 0 0 1 0 8.4"/></svg>',
+      };
+      function renderSectionIcons() {
+        document.querySelectorAll('.sec-icon[data-icon]').forEach(el => {
+          const svg = SECTION_ICONS[el.dataset.icon];
+          if (svg && !el.firstChild) el.innerHTML = svg;
+        });
+      }
       function renderText() {
         document.documentElement.lang = state.lang === 'zh' ? 'zh-CN' : 'en';
         document.getElementById('title').textContent = t('title');
@@ -1273,16 +1409,12 @@
         safeModeBtn.textContent = isSafeMode ? t('safeModeDisable') : t('safeModeEnable');
         safeModeBtn.title = t('safeModeHint');
 
-        // Update banner
-        const banner = document.getElementById('updateBanner');
-        if (snapshot.update_banner?.latest_version) {
-          banner.classList.add('visible');
-          document.getElementById('updateBannerText').textContent =
-            trf('updateBannerText', { version: snapshot.update_banner.latest_version });
-        } else {
-          banner.classList.remove('visible');
-          document.getElementById('updateBannerText').textContent = '';
-        }
+        // Banner: error > safe-mode > update (§6.8)
+        state.isSafeMode = isSafeMode;
+        state.updateVersion = snapshot.update_banner?.latest_version || null;
+        state.updateReleaseUrl = snapshot.update_banner?.release_url || null;
+        renderBanner();
+
 
         // Errors
         setErrorText(snapshot.error_message || humanizeNegotiationError(runtime.last_error));
@@ -1487,7 +1619,8 @@
         document.getElementById('usbRefreshBtn').disabled = disabled;
         document.getElementById('usbDisableBtn').disabled = disabled || snapshot.transport_mode !== 'usb';
         document.getElementById('exportDiagBtn').disabled = disabled;
-        document.getElementById('updateBannerBtn').disabled = disabled || !snapshot.update_banner?.release_url;
+        document.getElementById('updateBannerBtn').disabled = disabled
+          || (bannerPriority === 'update' && !state.updateReleaseUrl);
 
         // QR
         renderConnectionQr(snapshot);
@@ -1661,7 +1794,15 @@
         document.getElementById('safeModeBtn').addEventListener('click', toggleSafeMode);
         document.getElementById('copyAddrBtn').addEventListener('click', copyAddress);
         document.getElementById('exportDiagBtn').addEventListener('click', exportDiagnostics);
-        document.getElementById('updateBannerBtn').addEventListener('click', openReleasePage);
+      document.getElementById('updateBannerBtn').addEventListener('click', () => {
+        if (bannerPriority === 'error') {
+          refresh();
+        } else if (bannerPriority === 'safemode') {
+          toggleSafeMode();
+        } else {
+          openReleasePage();
+        }
+      });
 
         document.getElementById('usbRefreshBtn').addEventListener('click', async () => {
           await refreshAdbDevices(true);
@@ -1885,6 +2026,7 @@
 
       async function init() {
         document.getElementById('langSelect').value = state.lang;
+        renderSectionIcons();
         renderText();
         bindEvents();
         latencyChart.start();
