@@ -4,6 +4,18 @@ All notable changes to LAN Audio are documented in this file.
 
 The format follows Keep a Changelog, and this project uses `v<major.minor>` release tags.
 
+## [1.22] - 2026-12-13
+
+### Added — Light theme (UI spec §4.6, §10 decision ③)
+
+- Android: `buildAudioConsoleLightTheme()` with the contrast-checked light palette; `LanAudioApp` now carries theme+darkTheme with ThemeMode (system/light/dark) persisted via the platform channel (`getThemeMode`/`setThemeMode`, SharedPreferences).
+- Settings: theme selector restored (Light/Dark/Auto capsules) replacing the "dark only" placeholder label.
+- Desktop: `[data-theme="light"]` token block, header theme toggle (auto→light→dark cycle, localStorage), canvas colors token-driven so the latency chart reads correctly in both themes.
+- Play page: merged redundant buttons (§10 decision ①) — when connected the primary "Disconnect" is the only action (it already stops playback); the standalone stop button only appears for the rare unconnected-but-playing state.
+
+### Notes
+
+- Dark theme byte-identical (palette untouched). Main path/rollback/protocol unchanged.
 ## [1.21] - 2026-12-13
 
 ### Changed — UI spec P1 component consistency

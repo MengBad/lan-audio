@@ -26,6 +26,32 @@ class AudioConsoleColors {
   static const Color navBackground = bg; // #0c0f14
 }
 
+/// Light palette (UI spec §4.6, decision ③) — contrast-checked light-mode
+/// counterparts of [AudioConsoleColors]. Dark values are unchanged.
+class AudioConsoleLightColors {
+  static const Color bg = Color(0xFFF5F7FA);
+  static const Color bg2 = Color(0xFFEEF1F5);
+  static const Color surface2 = Color(0xFFEEF1F5);
+  static const Color surface = Color(0xFFFFFFFF);
+  static const Color teal = Color(0xFF00806A);
+  static const Color tealDim = Color.fromRGBO(0, 128, 106, 0.12);
+  static const Color tealGlow = Color.fromRGBO(0, 128, 106, 0.25);
+  static const Color amber = Color(0xFFB45309);
+  static const Color error = Color(0xFFB91C1C);
+  static const Color errorText = Color(0xFFB91C1C);
+  static const Color info = Color(0xFF2563EB);
+  static const Color text = Color(0xFF0F141B);
+  static const Color text2 = Color(0xFF4A5568);
+  static const Color text3 = Color(0xFF6B7789); // disabled / decor only
+  static const Color border = Color.fromRGBO(15, 20, 27, 0.10);
+  static const Color borderStrong = Color.fromRGBO(15, 20, 27, 0.18);
+
+  // Navigation bar color aliases
+  static const Color navActive = teal;
+  static const Color navInactive = text2;
+  static const Color navBackground = bg;
+}
+
 class AudioConsoleSpacing {
   static const double xxs = 4;
   static const double xs = 8;
@@ -155,5 +181,29 @@ ThemeData buildAudioConsoleTheme() {
       centerTitle: false,
     ),
     dividerColor: AudioConsoleColors.border,
+  );
+}
+
+ThemeData buildAudioConsoleLightTheme() {
+  const scheme = ColorScheme.light(
+    primary: AudioConsoleLightColors.teal,
+    secondary: AudioConsoleLightColors.amber,
+    error: AudioConsoleLightColors.error,
+    surface: AudioConsoleLightColors.surface,
+  );
+  return ThemeData(
+    brightness: Brightness.light,
+    colorScheme: scheme,
+    scaffoldBackgroundColor: AudioConsoleLightColors.bg,
+    cardColor: AudioConsoleLightColors.surface,
+    useMaterial3: true,
+    fontFamily: AudioConsoleType.sansFamily,
+    appBarTheme: const AppBarTheme(
+      backgroundColor: AudioConsoleLightColors.bg,
+      foregroundColor: AudioConsoleLightColors.text,
+      elevation: 0,
+      centerTitle: false,
+    ),
+    dividerColor: AudioConsoleLightColors.border,
   );
 }

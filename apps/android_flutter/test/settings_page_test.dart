@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lan_audio_android/main.dart' show kAppVersion;
+import 'package:lan_audio_android/main.dart'
+    show AppThemeMode, kAppVersion;
 import 'package:lan_audio_android/services/mic_capture_service.dart';
 import 'package:lan_audio_android/ui/mic_status_widget.dart';
 import 'package:lan_audio_android/ui/pages/settings_page.dart';
@@ -14,7 +15,9 @@ void main() {
     required List<int?> bufferChanges,
     required List<String> presetChanges,
     required List<int> guideOpens,
+    List<AppThemeMode>? themeChanges,
   }) {
+    themeChanges ??= <AppThemeMode>[];
     return SettingsPage(
       isZh: false,
       preferredCodec: preferredCodec,
@@ -38,6 +41,8 @@ void main() {
       onMasterGainChanged: (_) {},
       lang: 'en',
       onLangChanged: (_) {},
+      themeMode: AppThemeMode.system,
+      onThemeModeChanged: themeChanges.add,
       onOpenPowerSavingGuide: () => guideOpens[0]++,
       onCheckUpdate: () {},
       updateCheckRunning: false,

@@ -247,12 +247,16 @@ class PlayPage extends StatelessWidget {
             ),
             const SizedBox(height: 12),
           ],
-          // Stop button
-          DangerActionButton(
-            label: tr('停止播放', 'Stop Playback'),
-            enabled: wsConnected || !playbackStopped,
-            onPressed: (wsConnected || !playbackStopped) ? onStopPlayback : null,
-          ),
+          // Stop button — only shown when playback persists without a
+          // connection (rare local-resume state). When connected, the primary
+          // "Disconnect" button already stops playback (same handler), so
+          // showing both was redundant (UI spec §10 decision ①: merged).
+          if (!wsConnected)
+            DangerActionButton(
+              label: tr('停止播放', 'Stop Playback'),
+              enabled: !playbackStopped,
+              onPressed: !playbackStopped ? onStopPlayback : null,
+            ),
           const SizedBox(height: 16),
           // Thin divider
           Divider(

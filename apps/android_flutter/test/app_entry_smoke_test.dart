@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lan_audio_android/main.dart';
+import 'package:lan_audio_android/main.dart' show AppThemeMode, LanAudioApp;
 import 'package:lan_audio_android/ui/pages/connect_page.dart';
 import 'package:lan_audio_android/ui/audio_console_status.dart';
 import 'package:lan_audio_android/ui/audio_console_theme.dart';
@@ -46,6 +46,8 @@ void main() {
             onMasterGainChanged: (_) {},
             lang: 'en',
             onLangChanged: (_) {},
+            themeMode: AppThemeMode.system,
+            onThemeModeChanged: (_) {},
             onOpenPowerSavingGuide: () {},
             onCheckUpdate: () {},
             updateCheckRunning: false,
@@ -70,9 +72,14 @@ void main() {
     await tester.pumpWidget(const LanAudioApp());
     await tester.pump();
 
-    // Theme is dark (Audio Console Dark)
+    // §10 decision ③: default ThemeMode.system. The test platform is
+    // light, so the light palette renders; the dark palette stays wired
+    // via darkTheme (Audio Console Dark unchanged).
     final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
-    expect(app.theme?.brightness, Brightness.dark);
+    expect(app.darkTheme?.brightness, Brightness.dark);
+    expect(app.darkTheme?.scaffoldBackgroundColor, const Color(0xFF0C0F14));
+    expect(app.theme?.brightness, Brightness.light);
+    expect(app.themeMode, ThemeMode.system);
 
     // App title is correct (not MVP)
     expect(app.title, equals('LAN Audio'));
@@ -126,16 +133,14 @@ void main() {
       's',
     );
 
-    // buildAudioConsoleTheme() is applied (scaffold background is dark)
+    // ThemeMode.system on a light test platform applies the light palette
+    // (§4.6); the dark palette remains reachable via darkTheme.
     final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
     expect(scaffold, isNotNull);
-    // The theme's scaffoldBackgroundColor comes from buildAudioConsoleTheme()
-    // which sets it to AudioConsoleColors.bg (#0C0F14) — a dark color
     final scaffoldBgColor =
         Theme.of(tester.element(find.byType(Scaffold).first))
             .scaffoldBackgroundColor;
-    // Verify it's a dark background (luminance < 0.1 means very dark)
-    expect(scaffoldBgColor.computeLuminance(), lessThan(0.1));
+    expect(scaffoldBgColor, const Color(0xFFF5F7FA));
   });
 
   testWidgets('connected PlayPage mounts the live latency chart', (tester) async {
@@ -179,7 +184,10 @@ void main() {
 
     expect(find.byType(LatencyChartWidget), findsOneWidget);
     expect(find.byType(ModeSelectorWidget), findsOneWidget);
-    expect(find.byType(DangerActionButton), findsOneWidget);
+    // §10 decision ①: DangerActionButton is hidden while connected (the
+    // Disconnect button owns the stop action); its mount contract is
+    // covered by the app-entry test (disconnected state shows it).
+    expect(find.byType(DangerActionButton), findsNothing);
 
     // Passed-in status label/text are surfaced in the compact status area.
     expect(find.text('Connected'), findsOneWidget);

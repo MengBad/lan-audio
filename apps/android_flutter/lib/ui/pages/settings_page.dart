@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../../services/mic_capture_service.dart';
 import '../../widgets/capsule_button.dart';
 import '../audio_console_theme.dart';
-import '../../../main.dart' show kAppVersion;
+import '../../../main.dart' show AppThemeMode, kAppVersion;
 import '../mic_status_widget.dart';
 
 /// Settings tab page (index 2) with grouped card layout.
@@ -48,6 +48,8 @@ class SettingsPage extends StatelessWidget {
     // App settings
     required this.lang,
     required this.onLangChanged,
+    required this.themeMode,
+    required this.onThemeModeChanged,
     required this.onOpenPowerSavingGuide,
     required this.onCheckUpdate,
     required this.updateCheckRunning,
@@ -99,6 +101,9 @@ class SettingsPage extends StatelessWidget {
   // ── App settings ──
   final String lang;
   final ValueChanged<String> onLangChanged;
+  // ── Theme (UI spec §10 decision ③) ──
+  final AppThemeMode themeMode;
+  final ValueChanged<AppThemeMode> onThemeModeChanged;
   final VoidCallback onOpenPowerSavingGuide;
   final VoidCallback onCheckUpdate;
   final bool updateCheckRunning;
@@ -615,9 +620,29 @@ class SettingsPage extends StatelessWidget {
           style: AudioConsoleType.body(color: AudioConsoleColors.text2),
         ),
         const SizedBox(height: AudioConsoleSpacing.xs),
-        Text(
-          tr('当前仅提供深色主题', 'Dark theme only for now'),
-          style: AudioConsoleType.caption(),
+        Row(
+          children: [
+            CapsuleButton(
+              key: const Key('settings_theme_light'),
+              label: tr('浅色', 'Light'),
+              selected: themeMode == AppThemeMode.light,
+              onTap: () => onThemeModeChanged(AppThemeMode.light),
+            ),
+            const SizedBox(width: AudioConsoleSpacing.xs),
+            CapsuleButton(
+              key: const Key('settings_theme_dark'),
+              label: tr('深色', 'Dark'),
+              selected: themeMode == AppThemeMode.dark,
+              onTap: () => onThemeModeChanged(AppThemeMode.dark),
+            ),
+            const SizedBox(width: AudioConsoleSpacing.xs),
+            CapsuleButton(
+              key: const Key('settings_theme_auto'),
+              label: tr('跟随系统', 'Auto'),
+              selected: themeMode == AppThemeMode.system,
+              onTap: () => onThemeModeChanged(AppThemeMode.system),
+            ),
+          ],
         ),
 
         const SizedBox(height: AudioConsoleSpacing.lg),

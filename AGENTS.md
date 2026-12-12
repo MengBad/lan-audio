@@ -12,7 +12,7 @@
 4. Protocol v2 / v3 演进
 5. 产品化 UI 与桌面端交付
 
-当前版本：**v1.21**（统一版本源：仓库根目录 `VERSION`）
+当前版本：**v1.22**（统一版本源：仓库根目录 `VERSION`）
 
 ## Codex 默认执行路径
 
@@ -78,7 +78,7 @@
 - [ ] `apps/android_flutter/lib/main.dart` 中仍调用 `buildAudioConsoleTheme()`
 - [ ] 生产入口挂载 3-tab `IndexedStack`：`PlayPage` / `ConnectPage` / `SettingsPage`
 - [ ] `MoreServerData` 仍作为 `ConnectPage` 的服务端数据契约（`MorePage` 自 v1.15 起不再挂载）
-- [ ] `PlayPage` 挂载 `ModeSelectorWidget` / `DangerActionButton` / `LatencyChartWidget`
+- [ ] `PlayPage` 挂载 `ModeSelectorWidget` / `LatencyChartWidget`；连接态主按钮即"断开连接"（决策①，DangerActionButton 仅在未连接但本地播放残留时显示）
 - [ ] `PlaybackForegroundService.onCreate()` 不含 `FOREGROUND_SERVICE_TYPE_MICROPHONE`
 - [ ] `MicCaptureService.start()` 权限检查在 `AudioRecord` 采集之前
 - [ ] Kotlin TCP 写帧与 Rust 读帧字节序一致（均为小端）

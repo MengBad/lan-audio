@@ -39,6 +39,7 @@ class MainActivity : FlutterActivity() {
         const val PREFS_NAME = "lan_audio_prefs"
         const val KEY_FIRST_USE_HINT_CONSUMED = "first_use_hint_consumed"
         const val KEY_CONNECT_HISTORY_JSON = "connect_history_json"
+        private const val KEY_THEME_MODE = "theme_mode_json"
         const val NSD_SERVICE_TYPE = "_lan-audio._tcp"
         const val REQUEST_CODE_MIC_PERMISSION = 2701
         val ACTIVE_PLAYBACK_STATES = setOf(
@@ -184,6 +185,14 @@ class MainActivity : FlutterActivity() {
                         "setConnectHistory" -> {
                             val raw = (call.arguments as? Map<*, *>)?.get("json") as? String ?: "[]"
                             preferences().edit().putString(KEY_CONNECT_HISTORY_JSON, raw).apply()
+                            result.success(null)
+                        }
+                        "getThemeMode" -> {
+                            result.success(preferences().getString(KEY_THEME_MODE, "") ?: "")
+                        }
+                        "setThemeMode" -> {
+                            val raw = (call.arguments as? Map<*, *>)?.get("json") as? String ?: "system"
+                            preferences().edit().putString(KEY_THEME_MODE, raw).apply()
                             result.success(null)
                         }
                         "consumePowerGuideRequest" -> {

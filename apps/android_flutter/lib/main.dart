@@ -21,7 +21,7 @@ import 'ui/pages/power_saving_guide_page.dart';
 import 'ui/pages/settings_page.dart';
 import 'ui/widgets/mode_selector_widget.dart';
 
-const String kAppVersion = '1.21';
+const String kAppVersion = '1.22';
 const String kUiBuildTag = 'UI build: audio-console-dark-v$kAppVersion';
 const bool kUseBackgroundPlaybackService = true;
 
@@ -29,15 +29,117 @@ void main() {
   runApp(const LanAudioApp());
 }
 
-class LanAudioApp extends StatelessWidget {
+/// Wire representation of the user-selected theme mode (UI spec §10 decision ③).
+enum AppThemeMode {
+  system,
+  light,
+  dark;
+
+  static AppThemeMode fromWire(String? value) {
+    switch (value) {
+      case 'light':
+        return AppThemeMode.light;
+      case 'dark':
+        return AppThemeMode.dark;
+      default:
+        return AppThemeMode.system;
+    }
+  }
+
+  String toWire() {
+    switch (this) {
+      case AppThemeMode.light:
+        return 'light';
+      case AppThemeMode.dark:
+        return 'dark';
+      case AppThemeMode.system:
+        return 'system';
+    }
+  }
+}
+
+/// Encode/decode helper mirroring [ConnectHistoryStore]: pure JSON codec;
+/// persistence is delegated to the optional lan_audio/platform channel
+/// (getThemeMode/setThemeMode, same SharedPreferences-backed pattern as
+/// getConnectHistory/setConnectHistory). Unsupported platforms degrade
+/// gracefully to the default.
+class ThemeStore {
+  static String encode(AppThemeMode mode) => jsonEncode(mode.toWire());
+
+  /// Returns [AppThemeMode.system] for empty/unknown payloads.
+  static AppThemeMode decode(String raw) {
+    if (raw.trim().isEmpty) {
+      return AppThemeMode.system;
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      return AppThemeMode.fromWire(decoded is String ? decoded : null);
+    } catch (_) {
+      return AppThemeMode.system;
+    }
+  }
+}
+
+class LanAudioApp extends StatefulWidget {
   const LanAudioApp({super.key});
+
+  @override
+  State<LanAudioApp> createState() => _LanAudioAppState();
+}
+
+class _LanAudioAppState extends State<LanAudioApp> {
+  static const MethodChannel _appChannel = MethodChannel('lan_audio/platform');
+
+  AppThemeMode _themeMode = AppThemeMode.system;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadThemeMode();
+  }
+
+  Future<void> _loadThemeMode() async {
+    try {
+      final raw = await _appChannel.invokeMethod<String>('getThemeMode') ?? '';
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _themeMode = ThemeStore.decode(raw);
+      });
+    } catch (_) {
+      // Platform support is optional (tests / desktop); keep default.
+    }
+  }
+
+  Future<void> _setThemeMode(AppThemeMode mode) async {
+    setState(() {
+      _themeMode = mode;
+    });
+    try {
+      await _appChannel.invokeMethod('setThemeMode', {
+        'json': ThemeStore.encode(mode),
+      });
+    } catch (_) {
+      // Persistence is optional; the in-memory selection still applies.
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'LAN Audio',
-      theme: buildAudioConsoleTheme(),
-      home: const MainShell(),
+      theme: buildAudioConsoleLightTheme(),
+      darkTheme: buildAudioConsoleTheme(),
+      themeMode: switch (_themeMode) {
+        AppThemeMode.system => ThemeMode.system,
+        AppThemeMode.light => ThemeMode.light,
+        AppThemeMode.dark => ThemeMode.dark,
+      },
+      home: MainShell(
+        themeMode: _themeMode,
+        onThemeModeChanged: _setThemeMode,
+      ),
       routes: {
         PowerSavingGuidePage.routeName: (_) => const PowerSavingGuidePage(),
       },
@@ -168,7 +270,14 @@ enum AppLang {
 }
 
 class MainShell extends StatefulWidget {
-  const MainShell({super.key});
+  const MainShell({
+    super.key,
+    required this.themeMode,
+    required this.onThemeModeChanged,
+  });
+
+  final AppThemeMode themeMode;
+  final ValueChanged<AppThemeMode> onThemeModeChanged;
 
   @override
   State<MainShell> createState() => _MainShellState();
@@ -2030,6 +2139,8 @@ class _MainShellState extends State<MainShell> {
                 lang: _lang == AppLang.zh ? 'zh' : 'en',
                 onLangChanged: (l) =>
                     setState(() => _lang = l == 'zh' ? AppLang.zh : AppLang.en),
+                themeMode: widget.themeMode,
+                onThemeModeChanged: widget.onThemeModeChanged,
                 onOpenPowerSavingGuide: _openPowerSavingGuide,
                 onCheckUpdate: () => _checkForUpdate(
                   silentDelayMs: 0,
