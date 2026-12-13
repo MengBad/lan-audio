@@ -15,6 +15,10 @@ The format follows Keep a Changelog, and this project uses `v<major.minor>` rele
 - G6: `assert_release_gate.ps1` now warns and blocks on device samples older than 30 days (current sample is 236 days old — release decision correctly downgraded to continue_grayscale; FORCE_RELEASE bypasses with warning).
 - G7: `check_version_sync.ps1` now covers 16 surfaces including doc version markers (architecture/roadmap/known_issues).
 
+### Release status — v1.23
+
+- **NOT released.** CI resolve job correctly blocked the release: G6 stale-sample check found `device_acceptance.json` at 236 days (limit 30). Per maintenance_loop_spec §7 the release decision downgrades to `continue_grayscale`. Unblocking requires either a fresh real-device sample or an explicit FORCE_RELEASE human decision. Code changes are on main (4958b45 + 7a2af66) and verified locally (72 flutter tests, lint 0 hits, 16 version surfaces).
+
 ### Notes
 
 - Protocol/audio paths untouched; main path and rollback unchanged. G5/G8/G9 (visual baseline rebuild, CI-side artifact-presence, contract-diff script) remain open per maintenance_loop_spec section 9.
