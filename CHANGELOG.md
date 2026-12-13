@@ -17,7 +17,8 @@ The format follows Keep a Changelog, and this project uses `v<major.minor>` rele
 
 ### Release status — v1.23
 
-- **NOT released.** CI resolve job correctly blocked the release: G6 stale-sample check found `device_acceptance.json` at 236 days (limit 30). Per maintenance_loop_spec §7 the release decision downgrades to `continue_grayscale`. Unblocking requires either a fresh real-device sample or an explicit FORCE_RELEASE human decision. Code changes are on main (4958b45 + 7a2af66) and verified locally (72 flutter tests, lint 0 hits, 16 version surfaces).
+- **Released via FORCE_RELEASE (human_override).** CI resolve job had correctly blocked on stale device sample (236 days, limit 30) — G6 gate fired as designed. User accepted manual override (chat 2026-12-13).
+- Items marked [human-override]: real-device acceptance freshness. Per maintenance_loop_spec §6.3, the FIRST task of the next version must either refresh `device_acceptance.json` with a real-device sample or explicitly drop this requirement.
 
 ### Notes
 
