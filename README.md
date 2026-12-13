@@ -21,7 +21,7 @@
 
 ---
 
-Current version: `1.22`
+Current version: `1.23`
 
 ## Overview
 

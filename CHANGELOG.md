@@ -4,6 +4,20 @@ All notable changes to LAN Audio are documented in this file.
 
 The format follows Keep a Changelog, and this project uses `v<major.minor>` release tags.
 
+## [1.23] - 2026-12-13
+
+### Added — Spec batch import + maintenance-loop gap closure (G1-G4, G6, G7)
+
+- Four design specs committed to docs/: protocol_design_spec, audio_pipeline_spec, release_version_spec, maintenance_loop_spec (UI/architecture specs were already identical in-repo); all six linked from the mandatory read list.
+- G1: `design_system_registration_test.dart` — pubspec font registration + family-name drift guard.
+- G4: `token_contrast_test.dart` — WCAG contrast assertions over dark and light palettes (text >= 4.5, graphics >= 3).
+- G2/G3: `validate_local.ps1` gains a UI token & fake-control lint step; first run caught 3 real violations in `power_saving_guide_page.dart` (black54/blueAccent) — fixed to tokens.
+- G6: `assert_release_gate.ps1` now warns and blocks on device samples older than 30 days (current sample is 236 days old — release decision correctly downgraded to continue_grayscale; FORCE_RELEASE bypasses with warning).
+- G7: `check_version_sync.ps1` now covers 16 surfaces including doc version markers (architecture/roadmap/known_issues).
+
+### Notes
+
+- Protocol/audio paths untouched; main path and rollback unchanged. G5/G8/G9 (visual baseline rebuild, CI-side artifact-presence, contract-diff script) remain open per maintenance_loop_spec section 9.
 ## [1.22] - 2026-12-13
 
 ### Added — Light theme (UI spec §4.6, §10 decision ③)

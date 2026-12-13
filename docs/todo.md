@@ -2,8 +2,8 @@
 
 ## Release State
 
-- Current version (short version): `1.22`
-- Latest release: `v1.22`
+- Current version (short version): `1.23`
+- Latest release: `v1.23`
 - Release gate: `allow_release`
 - Main path: `windows_loopback + v2_header + opus`
 - Rollback path: `legacy_las1 + pcm16`

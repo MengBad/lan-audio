@@ -12,7 +12,7 @@
 4. Protocol v2 / v3 演进
 5. 产品化 UI 与桌面端交付
 
-当前版本：**v1.22**（统一版本源：仓库根目录 `VERSION`）
+当前版本：**v1.23**（统一版本源：仓库根目录 `VERSION`）
 
 ## Codex 默认执行路径
 
@@ -28,6 +28,10 @@
    * `docs/RELEASE_POLICY.md`
    * `docs/MAINTENANCE_PLAN.md`
    * `docs/ui_design_spec.md`
+   * `docs/protocol_design_spec.md`
+   * `docs/audio_pipeline_spec.md`
+   * `docs/release_version_spec.md`
+   * `docs/maintenance_loop_spec.md`
    * `docs/architecture_design_spec.md`
    * `docs/UPDATE_AND_MAINTENANCE_PLAN.md`
 2. 判断任务归属主线

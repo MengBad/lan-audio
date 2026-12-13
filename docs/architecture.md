@@ -1,4 +1,4 @@
-# Architecture (v1.19)
+# Architecture (v1.23)
 
 中文摘要：本文描述 LAN Audio 当前双端架构。Windows 发送端采集系统音频并编码推流，Android 接收端以 Kotlin/Oboe 后台服务播放；控制面与数据面分离，共享契约由 `crates/lan_audio_domain` 持有。主路径与回滚路径必须同时可运行。
 

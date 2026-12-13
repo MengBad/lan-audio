@@ -36,7 +36,10 @@ $checks = @(
     @{ Path = 'docs/roadmap.md'; Pattern = '(?m)^- Current version \(short version\): \x60([^\x60]+)\x60$'; Expected = $short; Label = 'roadmap marker' },
     @{ Path = 'docs/RELEASE_POLICY.md'; Pattern = '(?m)^- Current version \(short version\): \x60([^\x60]+)\x60$'; Expected = $short; Label = 'release policy marker' },
     @{ Path = 'docs/todo.md'; Pattern = '(?m)^- Current version \(short version\): \x60([^\x60]+)\x60$'; Expected = $short; Label = 'todo marker' },
-    @{ Path = 'CHANGELOG.md'; Pattern = '(?m)^## \[([^\]]+)\]'; Expected = $short; Label = 'latest CHANGELOG entry' }
+    @{ Path = 'CHANGELOG.md'; Pattern = '(?m)^## \[([^\]]+)\]'; Expected = $short; Label = 'latest CHANGELOG entry' },
+    @{ Path = 'docs/architecture.md'; Pattern = '(?m)^# Architecture \((v[0-9]+(?:\.[0-9]+)?)\)$'; Expected = "v$short"; Label = 'architecture heading version' },
+    @{ Path = 'docs/roadmap.md'; Pattern = '(?m)^## Current Position \((v[0-9]+(?:\.[0-9]+)?)\)$'; Expected = "v$short"; Label = 'roadmap Current Position heading' },
+    @{ Path = 'docs/known_issues.md'; Pattern = '(?m)^> [^\r\n]*\x60(v[0-9]+(?:\.[0-9]+)?)\x60'; Expected = "v$short"; Label = 'known_issues baseline marker' }
 )
 
 $errors = New-Object System.Collections.Generic.List[string]

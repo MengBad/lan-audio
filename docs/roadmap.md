@@ -1,9 +1,9 @@
 # Project Roadmap
 
-## Current Position (v1.19)
+## Current Position (v1.23)
 
-- Current version (short version): `1.22`
-- Latest release: `v1.22`
+- Current version (short version): `1.23`
+- Latest release: `v1.23`
 - Default runtime path: `windows_loopback + v2_header + opus`
 - Maintained rollback path: `legacy_las1 + pcm16`
 - Supported transports: `wifi`, `usb`

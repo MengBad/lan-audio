@@ -60,6 +60,13 @@ try {
     if (-not $SkipFlutter) {
         Push-Location (Join-Path $repoRoot 'apps/android_flutter')
         try {
+            Invoke-Step -Name 'UI token & fake-control lint' -Action {
+                $colorHits = Get-ChildItem -Path lib -Recurse -Filter '*.dart' | Select-String -Pattern 'Color[(]0x|Colors[.](white|black|red|blue|green|grey|orange)' | Where-Object { $_.Path -notmatch 'audio_console_(theme|status)[.]dart$' }
+                if ($colorHits) { $colorHits | ForEach-Object { Write-Host $_ }; throw "UI token lint: found $($colorHits.Count) hardcoded color hit(s) outside audio_console_theme.dart/audio_console_status.dart" }
+                $fakeHits   = Get-ChildItem -Path lib -Recurse -Filter '*.dart' | Select-String -Pattern 'onTap:\s*\(\)\s*\{\s*\}'
+                if ($fakeHits) { $fakeHits | ForEach-Object { Write-Host $_ }; throw "fake-control lint: found $($fakeHits.Count) empty onTap handler(s)" }
+                Write-Host 'UI token lint: 0 hits; fake-control lint: 0 hits'
+            }
             Invoke-Step -Name 'flutter pub get' -Action {
                 flutter pub get
             }

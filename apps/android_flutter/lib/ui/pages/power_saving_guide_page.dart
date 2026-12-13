@@ -1,6 +1,7 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../audio_console_theme.dart';
 
 import '../../power_saving_guide.dart';
 
@@ -71,7 +72,7 @@ class _PowerSavingGuidePageState extends State<PowerSavingGuidePage> {
               isZh
                   ? '已识别设备品牌：$_manufacturer'
                   : 'Detected manufacturer: $_manufacturer',
-              style: const TextStyle(color: Colors.black54),
+              style: const TextStyle(color: AudioConsoleColors.text2),
             ),
           if (_manufacturer.isNotEmpty) const SizedBox(height: 12),
           for (final step in steps) ...[
@@ -86,13 +87,13 @@ class _PowerSavingGuidePageState extends State<PowerSavingGuidePage> {
           const SizedBox(height: 16),
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.link, color: Colors.blueAccent),
+            leading: const Icon(Icons.link, color: AudioConsoleColors.info),
             title: Text(
               isZh
                   ? '查看你的手机品牌的详细设置 →'
                   : 'See detailed settings for your phone brand →',
               style: const TextStyle(
-                color: Colors.blueAccent,
+                color: AudioConsoleColors.info,
                 fontWeight: FontWeight.w600,
               ),
             ),

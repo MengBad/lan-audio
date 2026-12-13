@@ -47,6 +47,45 @@ foreach ($field in @('validate_local_passed','rewrite_validate_passed','device_a
         }
     }
 }
+
+# G6: stale device sample check (maintenance_loop_spec section 7 / section 9).
+function Get-JsonLeafValues {
+    param([object]$Node, [string]$Key)
+    $out = @()
+    if ($null -eq $Node) { return $out }
+    if ($Node -is [System.Management.Automation.PSCustomObject]) {
+        foreach ($prop in $Node.PSObject.Properties) {
+            if ($prop.Name -eq $Key) { $out += $prop.Value }
+            else { $out += Get-JsonLeafValues -Node $prop.Value -Key $Key }
+        }
+    }
+    return $out
+}
+$testedAtValues = @(Get-JsonLeafValues -Node $device -Key 'tested_at')
+if ($testedAtValues.Count -gt 0) {
+    $newest = $null
+    foreach ($t in $testedAtValues) {
+        if ([string]::IsNullOrWhiteSpace([string]$t)) { continue }
+        $parsed = [datetime]::MinValue
+        if (-not [datetime]::TryParse([string]$t, [ref]$parsed)) { continue }
+        if ($null -eq $newest -or $parsed -gt $newest) { $newest = $parsed }
+    }
+    if ($null -ne $newest) {
+        $sampleAgeDays = [int]([datetime]::UtcNow.Date - $newest.ToUniversalTime().Date).TotalDays
+        if ($sampleAgeDays -gt 30) {
+            Write-Warning ("device sample stale ({0} days, tested_at={1:yyyy-MM-dd}) - release decision downgraded to continue_grayscale per maintenance_loop_spec section 7" -f $sampleAgeDays, $newest)
+            if ($gate.release_decision -eq 'allow_release' -and -not $forceRelease) {
+                $errors.Add("device sample stale ($sampleAgeDays days) - release_decision must be continue_grayscale per maintenance_loop_spec section 7")
+            }
+        }
+    }
+}
+else {
+    Write-Warning 'device_acceptance.json has no tested_at field - release decision downgraded to continue_grayscale per maintenance_loop_spec section 7'
+    if ($gate.release_decision -eq 'allow_release' -and -not $forceRelease) {
+        $errors.Add('device_acceptance.json missing tested_at - release_decision must be continue_grayscale per maintenance_loop_spec section 7')
+    }
+}
 if ([int]$gate.known_blockers -gt 0) { $errors.Add("known_blockers=$($gate.known_blockers)") }
 if ([int]$gate.critical_bugs -gt 0) { $errors.Add("critical_bugs=$($gate.critical_bugs)") }
 $nonReleaseCodes = @($gate.blocking_failure_codes | Where-Object { $_ -ne 'RELEASE_GATE_BLOCKED' })
