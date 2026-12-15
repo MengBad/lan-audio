@@ -313,6 +313,7 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun handleDebugCommand(intent: Intent?): Boolean {
+        if (!BuildConfig.DEBUG) return false
         val incoming = intent ?: return false
         val command = incoming.getStringExtra("debug_command")?.trim().orEmpty()
         if (command.isBlank()) {
