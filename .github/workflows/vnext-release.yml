@@ -352,9 +352,7 @@ jobs:
               echo "::error::Unexpected additional APK signer"
               exit 1
             fi
-            badging="$("$aapt" dump badging "$apk")"
-            grep -F "package: name='com.example.lan_audio_android_mvp' versionCode='$number' versionName='$VERSION'" <<< "$badging"
-            grep '^native-code:' <<< "$badging" | grep -F "'$abi'"
+            bash ../../scripts/check_android_split_apk.sh "$aapt" "$apk" "$abi" "$VERSION" "$number"
             cp "$apk" "../../release-assets/lan-audio-android-$abi-$TAG.apk"
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

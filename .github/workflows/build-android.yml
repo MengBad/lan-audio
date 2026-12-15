@@ -8,11 +8,13 @@ on:
       - 'apps/android_flutter/**'
       - '.cargo/**'
       - '.github/workflows/build-android.yml'
+      - 'scripts/check_android_split_apk.sh'
   pull_request:
     paths:
       - 'apps/android_flutter/**'
       - '.cargo/**'
       - '.github/workflows/build-android.yml'
+      - 'scripts/check_android_split_apk.sh'
 
 jobs:
   android-apk:
@@ -91,6 +93,15 @@ jobs:
             echo "lanAudio.releaseKeyPassword=$LAN_AUDIO_ANDROID_RELEASE_KEY_PASSWORD"
           } >> android/local.properties
           flutter build apk --release --split-per-abi
+          if (( MAJOR == 2 )); then
+            set -euo pipefail
+            aapt="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+            test -x "$aapt"
+            for abi in armeabi-v7a arm64-v8a x86_64; do
+              bash ../../scripts/check_android_split_apk.sh "$aapt" \
+                "build/app/outputs/flutter-apk/app-$abi-release.apk" "$abi" "$SHORT_VERSION" "$VERSION_CODE"
+            done
+          fi
 
       - name: Upload Release APK Artifacts
         uses: actions/upload-artifact@v4
