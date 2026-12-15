@@ -37,7 +37,6 @@ jobs:
           SETTINGS_READER: ${{ secrets.LAN_AUDIO_RELEASE_SETTINGS_READ_TOKEN }}
           WINDOWS_CONFIGURED: ${{ secrets.LAN_AUDIO_WINDOWS_SIGNING_PFX_BASE64 != '' && secrets.LAN_AUDIO_WINDOWS_SIGNING_PFX_PASSWORD != '' && vars.LAN_AUDIO_WINDOWS_SIGNING_THUMBPRINT != '' }}
           ANDROID_KEY_CONFIGURED: ${{ secrets.LAN_AUDIO_ANDROID_RELEASE_KEYSTORE_BASE64 != '' && secrets.LAN_AUDIO_ANDROID_RELEASE_KEY_PASSWORD != '' && secrets.LAN_AUDIO_ANDROID_RELEASE_STORE_PASSWORD != '' && secrets.LAN_AUDIO_ANDROID_RELEASE_KEY_ALIAS != '' }}
-          ANDROID_PIN_CONFIGURED: ${{ vars.LAN_AUDIO_ANDROID_CERT_SHA256 != '' }}
         run: |
           set -euo pipefail
           unset GH_DEBUG
@@ -60,7 +59,11 @@ jobs:
           printf '### v2 formal prerequisites (read-only)\n\n' >> "$GITHUB_STEP_SUMMARY"
           check_boolean "Windows signing inputs" "$WINDOWS_CONFIGURED"
           check_boolean "Android signing inputs" "$ANDROID_KEY_CONFIGURED"
-          check_boolean "Android signing public certificate fingerprint" "$ANDROID_PIN_CONFIGURED"
+          if grep -Eq "^[[:space:]]*EXPECTED_CERT: '[0-9a-f]{64}'[[:space:]]*$" .github/workflows/vnext-release.yml; then
+            print "Android signing public certificate fingerprint" "pinned in formal workflow source (this audit does not verify an APK)"
+          else
+            print "Android signing public certificate fingerprint" "not detected in formal workflow source"
+          fi
           if [[ -n "$SETTINGS_READER" ]]; then
             print "Release settings reader" "configured; permission tested below"
           else
