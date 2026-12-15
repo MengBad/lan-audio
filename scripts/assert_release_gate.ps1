@@ -1,8 +1,16 @@
 #!/usr/bin/env pwsh
 # Release gate assertion - artifact-driven, not prose-driven.
 # Source of truth: artifacts/release/acceptance_gate.json + device_acceptance.json
-# FORCE_RELEASE / gate.human_override covers MANUAL acceptance fields only.
+# In v1 only, FORCE_RELEASE / gate.human_override covers manual fields.
+# The v2 gate requires version-specific physical evidence with no override.
 # Compile, artifact, blocking-code, main-path and rollback-contract checks always run.
+
+param(
+    [string]$CandidateSourceSha,
+    [string]$GatePath,
+    [string]$DevicePath,
+    [switch]$ContractOnly
+)
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -11,6 +19,37 @@ $repoRoot = Resolve-Path (Join-Path $PSScriptRoot '..')
 $version = (Get-Content -Raw (Join-Path $repoRoot 'VERSION')).Trim()
 if ($version -notmatch '^\d+\.\d+(?:\.\d+)?$') {
     throw "Invalid VERSION value: $version"
+}
+
+if ($version -match '^0*2\.') {
+    if ($version -cnotmatch '^2\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$') {
+        throw 'v2 release requires an exact major.minor.patch VERSION'
+    }
+    . (Join-Path $PSScriptRoot 'assert_release_gate_v2.ps1')
+    if ($ContractOnly) {
+        if ($CandidateSourceSha -or $GatePath -or $DevicePath) {
+            throw '-ContractOnly cannot be combined with real release evidence arguments'
+        }
+        & (Join-Path $PSScriptRoot 'test_assert_release_gate_v2.ps1')
+        Write-Host "PASS: v$version gate contract checks only (no release authorization)"
+        exit 0
+    }
+    if (-not $GatePath) { $GatePath = Join-Path $repoRoot 'artifacts/release/acceptance_gate.json' }
+    if (-not $DevicePath) { $DevicePath = Join-Path $repoRoot 'artifacts/release/device_acceptance.json' }
+    Assert-V2ReleaseEvidence -Version $version -CandidateSourceSha $CandidateSourceSha -GatePath $GatePath -DevicePath $DevicePath
+    $resolved = git -C $repoRoot rev-parse --verify "$CandidateSourceSha^{commit}"
+    if ($LASTEXITCODE -ne 0 -or $resolved -cne $CandidateSourceSha) {
+        throw "Candidate source SHA is not a commit in this checkout: $CandidateSourceSha"
+    }
+    $builtVersion = git -C $repoRoot show "${CandidateSourceSha}:VERSION"
+    if ($LASTEXITCODE -ne 0 -or (("$builtVersion").Trim()) -cne $version) {
+        throw "Candidate source commit does not contain VERSION $version"
+    }
+    Write-Host "PASS: v$version release gate evidence for $CandidateSourceSha"
+    exit 0
+}
+if ($ContractOnly -or $CandidateSourceSha -or $GatePath -or $DevicePath) {
+    throw 'Custom release-evidence arguments apply only to the v2 gate'
 }
 
 $gatePath = Join-Path $repoRoot 'artifacts/release/acceptance_gate.json'

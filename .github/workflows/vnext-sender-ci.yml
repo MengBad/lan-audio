@@ -11,7 +11,7 @@ on:
       - 'crates/**'
       - 'apps/desktop/**'
   push:
-    branches: [main, 'v2/**']
+    branches: [main]
     paths:
       - '.github/workflows/vnext-sender-ci.yml'
       - '.cargo/**'
@@ -26,7 +26,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: vnext-sender-ci-${{ github.ref }}
+  group: vnext-sender-ci-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:

@@ -45,6 +45,8 @@ struct DesktopMetrics {
     tx_packets: u64,
     tx_bytes: u64,
     active_sessions: u64,
+    ready_audio_sessions: u64,
+    recovering_audio_sessions: u64,
     capture_frames_produced: u64,
     capture_read_errors: u64,
     capture_underruns: u64,
@@ -74,6 +76,8 @@ impl From<MetricsSnapshot> for DesktopMetrics {
             tx_packets: value.tx_packets,
             tx_bytes: value.tx_bytes,
             active_sessions: value.active_sessions,
+            ready_audio_sessions: value.ready_audio_sessions,
+            recovering_audio_sessions: value.recovering_audio_sessions,
             capture_frames_produced: value.capture_frames_produced,
             capture_read_errors: value.capture_read_errors,
             capture_underruns: value.capture_underruns,
@@ -344,7 +348,9 @@ fn get_desktop_snapshot(state: State<'_, AppState>) -> DesktopSnapshot {
     .to_string();
 
     let session_status = match status {
-        ServiceStatus::Running if connected_devices > 0 => "streaming",
+        ServiceStatus::Running if metrics.ready_audio_sessions > 0 => "streaming",
+        ServiceStatus::Running if metrics.recovering_audio_sessions > 0 => "recovering",
+        ServiceStatus::Running if connected_devices > 0 => "negotiated",
         ServiceStatus::Running => "waiting_for_device",
         ServiceStatus::Starting => "starting",
         ServiceStatus::Stopping => "stopping",
@@ -527,6 +533,7 @@ fn restore_recommended_mode(state: State<'_, AppState>) -> Result<DesktopSnapsho
         let mut guard = state.inner.lock().expect("state lock");
         guard.config.data_plane_format = DataPlaneFormat::V2Header;
         guard.config.codec_selection = CodecSelection::Opus;
+        guard.config.allow_loopback_v2_header_gray = true;
     }
     let restart_needed = {
         let guard = state.inner.lock().expect("state lock");
@@ -900,7 +907,11 @@ fn build_service_snapshot(
     };
     let state = match status {
         ServiceStatus::Starting => ConnectionState::Handshaking,
-        ServiceStatus::Running if metrics.active_sessions > 0 => ConnectionState::Streaming,
+        ServiceStatus::Running if metrics.ready_audio_sessions > 0 => ConnectionState::Streaming,
+        ServiceStatus::Running if metrics.recovering_audio_sessions > 0 => {
+            ConnectionState::Recovering
+        }
+        ServiceStatus::Running if metrics.active_sessions > 0 => ConnectionState::Negotiated,
         ServiceStatus::Stopping | ServiceStatus::Error => ConnectionState::Closed,
         ServiceStatus::NotStarted | ServiceStatus::Running => ConnectionState::Disconnected,
     };
@@ -958,6 +969,8 @@ fn empty_metrics(audio_source: &str) -> DesktopMetrics {
         tx_packets: 0,
         tx_bytes: 0,
         active_sessions: 0,
+        ready_audio_sessions: 0,
+        recovering_audio_sessions: 0,
         capture_frames_produced: 0,
         capture_read_errors: 0,
         capture_underruns: 0,

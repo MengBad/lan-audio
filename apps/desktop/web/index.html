@@ -1833,7 +1833,7 @@
             audio_source: audioSource,
             data_plane_format: dataPlane,
             codec_selection: codec,
-            allow_loopback_v2_header_gray: false,
+            allow_loopback_v2_header_gray: dataPlane === 'v2_header',
             fallback_to_synthetic: document.getElementById('fallbackToggle').checked,
             capture_dump_wav: document.getElementById('dumpToggle').checked,
             start_with_windows: document.getElementById('startWithWindowsToggle').checked,

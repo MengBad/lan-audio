@@ -24,6 +24,12 @@ function Invoke-Step {
 }
 
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot '..')
+$currentVersion = (Get-Content -Raw (Join-Path $repoRoot 'VERSION')).Trim()
+$legacyVersionPattern = '^1\.\d+(?:\.\d+)?$'
+if ($currentVersion -notmatch $legacyVersionPattern -or
+    ($Version -and $Version.Trim() -notmatch $legacyVersionPattern)) {
+    throw 'This is the v1-only Windows/Android release script. v2 requires the cross-platform promotion workflow.'
+}
 Push-Location $repoRoot
 
 try {
@@ -35,7 +41,9 @@ try {
         Write-Warning 'FORCE_RELEASE=true: manual acceptance items are human-override. Validation, packaging, CI and rollback checks still run.'
     }
 
-    powershell -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'scripts/assert_release_gate.ps1')
+    Invoke-Step -Name 'Check release acceptance gate' -Action {
+        powershell -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'scripts/assert_release_gate.ps1')
+    }
 
     if (-not $AllowDirty) {
         $dirty = git status --porcelain

@@ -53,6 +53,9 @@ jobs:
       - name: Flutter Analyze
         run: flutter analyze
 
+      - name: Flutter Test
+        run: flutter test --no-pub
+
       - name: Flutter Build Debug APK
         run: flutter build apk --debug
 

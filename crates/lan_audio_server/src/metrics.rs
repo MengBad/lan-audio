@@ -6,6 +6,8 @@ pub struct Metrics {
     tx_packets: AtomicU64,
     tx_bytes: AtomicU64,
     active_sessions: AtomicU64,
+    ready_audio_sessions: AtomicU64,
+    recovering_audio_sessions: AtomicU64,
     capture_frames_produced: AtomicU64,
     capture_read_errors: AtomicU64,
     capture_underruns: AtomicU64,
@@ -40,6 +42,8 @@ pub struct MetricsSnapshot {
     pub tx_packets: u64,
     pub tx_bytes: u64,
     pub active_sessions: u64,
+    pub ready_audio_sessions: u64,
+    pub recovering_audio_sessions: u64,
     pub capture_frames_produced: u64,
     pub capture_read_errors: u64,
     pub capture_underruns: u64,
@@ -83,6 +87,13 @@ impl Metrics {
 
     pub fn dec_sessions(&self) {
         self.active_sessions.fetch_sub(1, Ordering::Relaxed);
+    }
+
+    pub fn set_audio_transport_readiness(&self, ready: usize, recovering: usize) {
+        self.ready_audio_sessions
+            .store(ready as u64, Ordering::Relaxed);
+        self.recovering_audio_sessions
+            .store(recovering as u64, Ordering::Relaxed);
     }
 
     pub fn inc_capture_frames_produced(&self) {
@@ -266,6 +277,8 @@ impl Metrics {
             tx_packets: self.tx_packets.load(Ordering::Relaxed),
             tx_bytes: self.tx_bytes.load(Ordering::Relaxed),
             active_sessions: self.active_sessions.load(Ordering::Relaxed),
+            ready_audio_sessions: self.ready_audio_sessions.load(Ordering::Relaxed),
+            recovering_audio_sessions: self.recovering_audio_sessions.load(Ordering::Relaxed),
             capture_frames_produced: self.capture_frames_produced.load(Ordering::Relaxed),
             capture_read_errors: self.capture_read_errors.load(Ordering::Relaxed),
             capture_underruns: self.capture_underruns.load(Ordering::Relaxed),

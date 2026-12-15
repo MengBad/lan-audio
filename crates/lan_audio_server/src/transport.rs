@@ -593,7 +593,12 @@ impl BroadcastTransport {
         self.metrics
             .set_capture_device_name(source.device_name().unwrap_or_else(|| "n/a".to_string()));
 
-        if let Err(err) = source.start().await {
+        let startup = tokio::select! {
+            biased;
+            _ = shutdown.recv() => return Ok(()),
+            result = source.start() => result,
+        };
+        if let Err(err) = startup {
             self.metrics.inc_capture_start_failures();
             self.metrics
                 .set_capture_source_state(CaptureSourceState::Failed.as_str());
@@ -611,7 +616,7 @@ impl BroadcastTransport {
         let (frame_tx, mut frame_rx) = mpsc::channel::<AudioFrame>(64);
         let metrics = Arc::clone(&self.metrics);
         let mut capture_shutdown = shutdown.resubscribe();
-        let capture_handle = tokio::spawn(async move {
+        let mut capture_handle = tokio::spawn(async move {
             let mut handoff_stats = CaptureHandoffStatsWindow::new();
             loop {
                 tokio::select! {
@@ -647,7 +652,16 @@ impl BroadcastTransport {
                                     metrics.set_capture_buffer_frames(buffer_frames);
                                 }
                                 let frame_tx_started_at = Instant::now();
-                                let send_result = frame_tx.send(frame).await;
+                                let send_result = tokio::select! {
+                                    _ = capture_shutdown.recv() => {
+                                        if let Err(err) = source.stop().await {
+                                            warn!(error = %err, "capture stop failed");
+                                        }
+                                        metrics.set_capture_source_state(source.state().as_str());
+                                        break;
+                                    }
+                                    result = frame_tx.send(frame) => result,
+                                };
                                 handoff_stats.record_frame_tx_block(frame_tx_started_at.elapsed());
                                 handoff_stats.maybe_log();
                                 if send_result.is_err() {
@@ -656,14 +670,17 @@ impl BroadcastTransport {
                             }
                             Err(err) => {
                                 metrics.inc_capture_read_errors();
-                                metrics.set_capture_source_state(CaptureSourceState::Failed.as_str());
                                 warn!(error = %err, "capture read error");
+                                if source.state() == CaptureSourceState::Failed {
+                                    return Err(err);
+                                }
                                 tokio::time::sleep(Duration::from_millis(10)).await;
                             }
                         }
                     }
                 }
             }
+            Ok::<(), CaptureError>(())
         });
 
         // Phase 5 encode worker: all opus / pcm16 encoding runs on a
@@ -760,16 +777,24 @@ impl BroadcastTransport {
         };
 
         let mut last_applied_tier = DegradationTier::Green;
+        let mut capture_finished = false;
 
-        loop {
+        let outcome = 'broadcast: loop {
             tokio::select! {
                 _ = shutdown.recv() => {
                     info!("broadcast transport stopping");
-                    break;
+                    break Ok(());
+                }
+                capture_result = &mut capture_handle => {
+                    capture_finished = true;
+                    break capture_worker_outcome(capture_result);
                 }
                 maybe_frame = frame_rx.recv() => {
                     let Some(frame) = maybe_frame else {
-                        break;
+                        // The sender drops only as the worker exits. Retrieve
+                        // the typed error rather than losing it at EOF.
+                        capture_finished = true;
+                        break capture_worker_outcome((&mut capture_handle).await);
                     };
                     // The registry consumes first-packet and mode-change
                     // markers, so ask only after reserving a job slot.
@@ -784,8 +809,7 @@ impl BroadcastTransport {
                             continue;
                         }
                         Err(mpsc::error::TrySendError::Closed(())) => {
-                            warn!("encode worker channel closed; broadcast transport stopping");
-                            break;
+                            break Err(anyhow!("broadcast encode worker input closed"));
                         }
                     };
                     drop_streak = 0;
@@ -830,20 +854,31 @@ impl BroadcastTransport {
                 }
                 maybe_result = result_rx.recv() => {
                     let Some(result) = maybe_result else {
-                        warn!("encode result channel closed; broadcast transport stopping");
-                        break;
+                        break Err(anyhow!("broadcast encode worker output closed"));
                     };
                     handoff_stats.observe_result(
                         &result,
                         (result_rx.len() + 1).min(BROADCAST_ENCODE_RESULT_CAPACITY),
                     );
                     handoff_stats.maybe_log();
-                    self.dispatch_wire_frames(result.wire_frames, &mut tx_stats).await;
+                    // A slow TCP client must not prevent whole-service Stop
+                    // or suppress a terminal native audio failure.
+                    tokio::select! {
+                        _ = shutdown.recv() => break 'broadcast Ok(()),
+                        capture_result = &mut capture_handle => {
+                            capture_finished = true;
+                            break 'broadcast capture_worker_outcome(capture_result);
+                        }
+                        _ = self.dispatch_wire_frames(result.wire_frames, &mut tx_stats) => {}
+                    }
                 }
             }
-        }
+        };
 
-        capture_handle.abort();
+        if !capture_finished {
+            capture_handle.abort();
+            let _ = capture_handle.await;
+        }
         if let Some(handle) = watchdog_handle {
             handle.abort();
         }
@@ -856,7 +891,7 @@ impl BroadcastTransport {
             Ok(Err(err)) => warn!(?err, "encode worker thread panicked"),
             Err(err) => warn!(?err, "encode worker join task failed"),
         }
-        Ok(())
+        outcome
     }
 
     /// Phase 5 dispatch path. Takes wire frames produced by the encode
@@ -948,6 +983,15 @@ impl BroadcastTransport {
                 Arc::new(UsbDirectDataPlane::with_writer(Arc::clone(writer)))
             }
         }
+    }
+}
+
+fn capture_worker_outcome(
+    result: Result<Result<(), CaptureError>, tokio::task::JoinError>,
+) -> anyhow::Result<()> {
+    match result {
+        Ok(result) => result.map_err(anyhow::Error::from),
+        Err(error) => Err(anyhow::Error::new(error).context("native audio capture worker failed")),
     }
 }
 

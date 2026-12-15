@@ -66,6 +66,7 @@ struct ClientHandle {
     control_tx: mpsc::UnboundedSender<String>,
     transport: Option<ClientTransportTarget>,
     prefers_usb_transport: bool,
+    recovering_usb_transport: bool,
     data_plane: DataPlaneFormat,
     codec: CodecSelection,
     audio_mode: AudioMode,
@@ -73,6 +74,16 @@ struct ClientHandle {
     pending_first_packet: bool,
     pending_mode_sync: bool,
     supports_v2_events: bool,
+}
+
+impl ClientHandle {
+    fn attach_usb(&mut self, writer: Arc<Mutex<OwnedWriteHalf>>) {
+        self.transport = Some(ClientTransportTarget::Usb(writer));
+        self.recovering_usb_transport = false;
+        // A reconnected stream receives fresh discontinuity/config markers.
+        self.pending_first_packet = true;
+        self.pending_mode_sync = true;
+    }
 }
 
 #[derive(Clone)]
@@ -671,6 +682,7 @@ impl ClientRegistry {
                 control_tx: request.control_tx.clone(),
                 transport: None,
                 prefers_usb_transport: false,
+                recovering_usb_transport: false,
                 data_plane: request.data_plane,
                 codec: request.codec,
                 audio_mode: request.audio_mode,
@@ -700,6 +712,7 @@ impl ClientRegistry {
                 .note_client_connected(&client.name, &client.client_key);
             self.metrics.inc_sessions();
             guard.clients.insert(client.id, client);
+            self.note_audio_readiness(&guard);
 
             let client_list_json = build_client_list_json(&guard.clients);
             if let Some(ref json) = client_list_json {
@@ -736,7 +749,9 @@ impl ClientRegistry {
     pub async fn remove_client(&self, client_id: Uuid) -> Option<String> {
         let removed = {
             let mut guard = self.inner.lock().await;
-            remove_client_locked(&mut guard, client_id)
+            let removed = remove_client_locked(&mut guard, client_id);
+            self.note_audio_readiness(&guard);
+            removed
         }?;
         self.metrics.dec_sessions();
         if let Some(json) = build_client_left_json(removed.id, &removed.name) {
@@ -824,11 +839,13 @@ impl ClientRegistry {
             });
             for id in expired {
                 warn!(client_id = %id, "removing expired pending USB client");
-                remove_client_locked(&mut guard, id);
+                if remove_client_locked(&mut guard, id).is_some() {
+                    self.metrics.dec_sessions();
+                }
             }
-            if let Some((client_id, _)) = guard.pending_usb_clients.pop_front() {
+            let attached = if let Some((client_id, _)) = guard.pending_usb_clients.pop_front() {
                 if let Some(client) = guard.clients.get_mut(&client_id) {
-                    client.transport = Some(ClientTransportTarget::Usb(Arc::clone(&stream)));
+                    client.attach_usb(Arc::clone(&stream));
                     Some(client.name.clone())
                 } else {
                     None
@@ -838,12 +855,14 @@ impl ClientRegistry {
                 .iter_mut()
                 .find(|(_, client)| client.prefers_usb_transport && client.transport.is_none())
             {
-                client.transport = Some(ClientTransportTarget::Usb(Arc::clone(&stream)));
+                client.attach_usb(Arc::clone(&stream));
                 Some(client.name.clone())
             } else {
                 guard.pending_usb_streams.push_back(stream);
                 None
-            }
+            };
+            self.note_audio_readiness(&guard);
+            attached
         };
         if let Some(name) = attached_client {
             info!(client = %name, "attached forwarded tcp stream to pending usb client");
@@ -854,14 +873,15 @@ impl ClientRegistry {
 
     pub async fn mark_usb_transport_lost(&self, client_id: Uuid) -> Option<String> {
         let mut guard = self.inner.lock().await;
-        let (name, prefers_usb_transport) = {
+        let name = {
             let client = guard.clients.get_mut(&client_id)?;
+            if !client.prefers_usb_transport {
+                return None;
+            }
             client.transport = None;
-            (client.name.clone(), client.prefers_usb_transport)
+            client.recovering_usb_transport = true;
+            client.name.clone()
         };
-        if !prefers_usb_transport {
-            return None;
-        }
         if !guard
             .pending_usb_clients
             .iter()
@@ -871,7 +891,22 @@ impl ClientRegistry {
                 .pending_usb_clients
                 .push_back((client_id, Instant::now()));
         }
+        self.note_audio_readiness(&guard);
         Some(name)
+    }
+
+    fn note_audio_readiness(&self, guard: &ClientRegistryInner) {
+        let mut ready = 0;
+        let mut recovering = 0;
+        for client in guard.clients.values() {
+            if client.transport.is_some() {
+                ready += 1;
+            } else if client.recovering_usb_transport {
+                recovering += 1;
+            }
+        }
+        self.metrics
+            .set_audio_transport_readiness(ready, recovering);
     }
 
     pub async fn take_broadcast_clients(&self) -> Vec<BroadcastClient> {
@@ -1434,6 +1469,63 @@ mod tests {
         assert_eq!(drained.jitter_buf_ms, 100);
     }
 
+    #[tokio::test]
+    async fn usb_audio_is_not_ready_until_pipe_attaches_and_reattachment_resets_markers() {
+        let metrics = Metrics::new_shared();
+        let registry = ClientRegistry::new(Arc::clone(&metrics));
+        let client_id = Uuid::new_v4();
+        let (control_tx, _control_rx) = mpsc::unbounded_channel();
+        registry
+            .register_client(RegisterClientRequest {
+                id: client_id,
+                name: "test receiver".into(),
+                client_key: "test".into(),
+                control_tx,
+                transport_kind: ClientTransportKind::Usb {
+                    serial: "fixture".into(),
+                },
+                data_plane: DataPlaneFormat::V2Header,
+                codec: CodecSelection::Opus,
+                audio_mode: AudioMode::Balanced,
+                preferred_sample_rate: 48_000,
+                supports_v2_events: true,
+            })
+            .await
+            .unwrap();
+        assert_eq!(metrics.snapshot().active_sessions, 1);
+        assert_eq!(metrics.snapshot().ready_audio_sessions, 0);
+        assert_eq!(metrics.snapshot().recovering_audio_sessions, 0);
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let make_pipe = || async {
+            let (out, inbound) = tokio::join!(TcpStream::connect(addr), listener.accept());
+            let _ = out.unwrap();
+            inbound.unwrap().0.into_split().1
+        };
+        registry.attach_usb_stream(make_pipe().await).await;
+        assert_eq!(metrics.snapshot().ready_audio_sessions, 1);
+        let first = registry.take_broadcast_clients().await;
+        assert!(first[0].first_packet);
+
+        assert_eq!(
+            registry.mark_usb_transport_lost(client_id).await.as_deref(),
+            Some("test receiver")
+        );
+        assert_eq!(metrics.snapshot().ready_audio_sessions, 0);
+        assert_eq!(metrics.snapshot().recovering_audio_sessions, 1);
+        assert!(registry.take_broadcast_clients().await.is_empty());
+
+        registry.attach_usb_stream(make_pipe().await).await;
+        let recovered = registry.take_broadcast_clients().await;
+        assert!(recovered[0].first_packet && recovered[0].mode_changed);
+        assert_eq!(metrics.snapshot().ready_audio_sessions, 1);
+        assert_eq!(metrics.snapshot().recovering_audio_sessions, 0);
+        registry.remove_client(client_id).await;
+        assert_eq!(metrics.snapshot().active_sessions, 0);
+        assert_eq!(metrics.snapshot().ready_audio_sessions, 0);
+    }
+
     /// Build a small `clients` map with two v2 sessions and verify that
     /// `build_client_list_json` emits them sorted by client UUID. Without
     /// the explicit sort, the broadcast order would track HashMap iteration
@@ -1455,6 +1547,7 @@ mod tests {
             control_tx: tx,
             transport: None,
             prefers_usb_transport: false,
+            recovering_usb_transport: false,
             data_plane: DataPlaneFormat::V2Header,
             codec: CodecSelection::Opus,
             audio_mode: AudioMode::Balanced,

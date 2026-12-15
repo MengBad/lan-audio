@@ -71,3 +71,9 @@ Android 用 Flutter widget 测试验证小屏、大字、状态和动作；Windo
 ## 发布前的版本与产物核对
 
 统一由根目录 `VERSION` 写入精确的 `2.0.0`，并同步 workspace Cargo、桌面 Cargo/Tauri、Android pubspec 和发布说明；Cargo.lock 需随对应依赖和包版本一起生成。Android versionCode 必须比 v1.23 构建高，应用 ID、签名接续，不做破坏性升级。Linux 提供明确的运行依赖与安装文件；macOS 可分发产物需将 helper 放在 App 内、完成签名和公证；Windows 保持现有安装及回滚入口。候选产物先跑三端到同一 Android 接收端的实际音频测试，再走正式发布流程，不以强制覆盖替代这一步。
+
+### 候选构建与生产发布分开
+
+- `vnext-sender-ci.yml` 验证 Windows、Linux、macOS（Apple Silicon 与 Intel）编译和测试；Linux 可额外用虚拟 PulseAudio monitor 验证系统输出路径。虚拟 sink 是受控集成样本，不是实机扬声器回放。
+- `vnext-sender-package.yml` 生成 Windows 安装程序、Linux x64 DEB 和两架构 macOS App 校验包。校验包放在 Actions，不是对外 Release；macOS 临时签名不是 Developer ID 或公证，Android 正式签名沿用既有每 ABI 发布链。
+- 老 `Release (v1 only)` 流程只发布 v1 的 Windows/Android。v2 不得借老 tag 流程发出残缺产物，不得复用 v1.23 的历史手动覆盖。生产发布必须与已验证的确切版本和源码对应，并按签名、校验和与三端真实测试门控。

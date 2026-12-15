@@ -2,18 +2,23 @@ name: v2 sender packages (validation only)
 
 on:
   workflow_dispatch:
-  push:
-    branches: ['v2/package/**']
+  pull_request:
+    types: [opened, reopened, synchronize]
 
 permissions:
   contents: read
 
 concurrency:
-  group: vnext-sender-package-${{ github.ref }}
+  group: vnext-sender-package-${{ github.repository }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
   package:
+    if: >-
+      github.repository == 'MengBad/lan-audio' &&
+      (github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.pull_request.head.ref, 'v2/package/')))
     name: Package / ${{ matrix.platform }} / ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 50
@@ -57,6 +62,7 @@ jobs:
       - name: Check out source
         uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
 
       - name: Set up Python
