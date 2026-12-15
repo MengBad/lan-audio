@@ -1,0 +1,99 @@
+name: LAN Audio desktop candidate install and launch
+on:
+  push:
+    branches: [v2/desktop-install-validation]
+permissions:
+  contents: read
+jobs:
+  install:
+    if: github.repository == 'MengBad/lan-audio'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2022
+            asset: lan-audio-sender-v2.0.0-rc.1-windows-x64-setup.exe
+          - runner: ubuntu-24.04
+            asset: lan-audio-sender-v2.0.0-rc.1-linux-x64.deb
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    env:
+      ASSET: ${{ matrix.asset }}
+      TAG: v2.0.0-rc.1
+      SOURCE: 1c36ecf459ed4897c5f6482e93017f3af0857937
+    steps:
+      - name: Verify and download the exact public candidate
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/lan-audio-desktop-smoke"
+          cd "$RUNNER_TEMP/lan-audio-desktop-smoke"
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha | grep -Fx "$SOURCE"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > release.json
+          expect="$(jq -er --arg name "$ASSET" '.assets[] | select(.name == $name and .state == "uploaded") | .digest | select(test("^sha256:[0-9a-f]{64}$")) | split(":")[1]' release.json)"
+          curl -fsSL --retry 2 "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$ASSET" -o "$ASSET"
+          printf '%s  %s\n' "$expect" "$ASSET" | sha256sum -c
+      - name: Install, launch, and uninstall Windows desktop
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = Join-Path $env:RUNNER_TEMP "lan-audio-desktop-smoke/$env:ASSET"
+          $location = Join-Path $env:RUNNER_TEMP 'lan-audio-installed'
+          $installer = Start-Process -FilePath $setup -ArgumentList @('/S', "/D=$location") -Wait -PassThru
+          if ($installer.ExitCode -ne 0) { throw "NSIS exit $($installer.ExitCode)" }
+          $app = Get-ChildItem -LiteralPath $location -Recurse -Filter 'lan_audio_desktop.exe' | Select-Object -First 1
+          if (!$app) { throw "Installed desktop executable not found in $location" }
+          $process = Start-Process -FilePath $app.FullName -WorkingDirectory $app.DirectoryName -PassThru
+          try {
+            $visible = $false
+            for ($i=0; $i -lt 30; $i++) {
+              Start-Sleep -Seconds 1
+              $process.Refresh()
+              if ($process.HasExited) { throw "Desktop exited with $($process.ExitCode)" }
+              if ($process.MainWindowHandle -ne 0 -and $process.MainWindowTitle -match 'LAN Audio') {
+                $visible = $true
+                Write-Host "Installed Windows desktop window: $($process.MainWindowTitle)"
+                break
+              }
+            }
+            if (!$visible) { throw 'No visible LAN Audio desktop window' }
+          } finally {
+            if (!$process.HasExited) { Stop-Process -Id $process.Id -Force }
+          }
+          $uninstall = Get-ChildItem -LiteralPath $location -Recurse -Filter 'uninstall.exe' | Select-Object -First 1
+          if (!$uninstall) { throw 'Installed NSIS uninstaller not found' }
+          $removed = Start-Process -FilePath $uninstall.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($removed.ExitCode -ne 0) { throw "Uninstaller exit $($removed.ExitCode)" }
+          for ($i=0; $i -lt 20 -and (Test-Path -LiteralPath $app.FullName); $i++) { Start-Sleep -Milliseconds 500 }
+          if (Test-Path -LiteralPath $app.FullName) { throw 'App executable remains after uninstall' }
+      - name: Install, launch, and uninstall Linux desktop
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/lan-audio-desktop-smoke"
+          sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y "./$ASSET" xvfb xauth xdotool dbus-x11
+          package="$(dpkg-deb -f "$ASSET" Package)"
+          executable="$(dpkg-query -L "$package" | grep -E '^/usr/bin/lan_audio_desktop$')"
+          test -x "$executable"
+          export executable
+          dbus-run-session -- xvfb-run -a bash -euo pipefail -c '
+            "$executable" > app.log 2>&1 &
+            app=$!
+            trap "kill $app 2>/dev/null || true; tail -80 app.log" EXIT
+            for _ in {1..30}; do
+              kill -0 "$app"
+              if xdotool search --onlyvisible --name "LAN Audio" >/dev/null 2>&1; then
+                echo "Installed Linux desktop displayed a LAN Audio window"
+                exit 0
+              fi
+              sleep 1
+            done
+            exit 1
+          '
+          sudo apt-get purge -y "$package"
+          test ! -e "$executable"
