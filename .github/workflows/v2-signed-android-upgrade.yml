@@ -10,8 +10,6 @@ jobs:
     if: github.repository == 'MengBad/lan-audio'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    env:
-      UPGRADE_WORK: ${{ runner.temp }}/lan-audio-upgrade
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
@@ -22,6 +20,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          UPGRADE_WORK="$RUNNER_TEMP/lan-audio-upgrade"
+          printf 'UPGRADE_WORK=%s\n' "$UPGRADE_WORK" >> "$GITHUB_ENV"
           mkdir -p "$UPGRADE_WORK"
           cd "$UPGRADE_WORK"
           stable="lan-audio-android-x86_64-v1.23.apk"
