@@ -5,6 +5,7 @@ set -euo pipefail
 pkg=com.example.lan_audio_android_mvp
 serial="${ANDROID_SERIAL:-$(adb get-serialno | tr -d '\r')}"
 adb_at=(adb -s "$serial")
+apk="${LAN_AUDIO_TEST_APK:-apps/android_flutter/build/app/outputs/flutter-apk/app-debug.apk}"
 logs=artifacts/emulator-test
 mkdir -p "$logs"
 sender_pid=
@@ -14,7 +15,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-"${adb_at[@]}" install -r -g apps/android_flutter/build/app/outputs/flutter-apk/app-debug.apk
+"${adb_at[@]}" install -r -g "$apk"
 "${adb_at[@]}" logcat -c
 "${adb_at[@]}" shell am start -W -n "$pkg/.MainActivity" | tee "$logs/start.txt"
 grep -Eq '^Status: ok' "$logs/start.txt"

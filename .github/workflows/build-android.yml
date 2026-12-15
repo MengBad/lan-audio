@@ -9,16 +9,31 @@ on:
       - '.cargo/**'
       - '.github/workflows/build-android.yml'
       - 'scripts/check_android_split_apk.sh'
+      - 'scripts/test_android_emulator_playback.sh'
+      - 'crates/lan_audio_protocol/**'
+      - 'crates/lan_audio_server/**'
+      - 'Cargo.lock'
+      - 'Cargo.toml'
   pull_request:
     paths:
       - 'apps/android_flutter/**'
       - '.cargo/**'
       - '.github/workflows/build-android.yml'
       - 'scripts/check_android_split_apk.sh'
+      - 'scripts/test_android_emulator_playback.sh'
+      - 'crates/lan_audio_protocol/**'
+      - 'crates/lan_audio_server/**'
+      - 'Cargo.lock'
+      - 'Cargo.toml'
+
+permissions:
+  contents: read
 
 jobs:
   android-apk:
     runs-on: ubuntu-latest
+    outputs:
+      major: ${{ steps.version.outputs.major }}
     defaults:
       run:
         working-directory: apps/android_flutter
@@ -39,6 +54,13 @@ jobs:
         with:
           flutter-version: 3.41.6
           cache: true
+
+      - name: Identify release line
+        id: version
+        run: |
+          major="$(cut -d. -f1 ../../VERSION)"
+          [[ "$major" =~ ^[0-9]+$ ]]
+          printf 'major=%s\n' "$major" >> "$GITHUB_OUTPUT"
 
       - name: Flutter Pub Get
         run: flutter pub get
@@ -109,3 +131,53 @@ jobs:
           name: android-release-apks
           path: apps/android_flutter/build/app/outputs/flutter-apk/*-release.apk
           if-no-files-found: error
+
+  emulator-playback:
+    needs: android-apk
+    if: needs.android-apk.outputs.major == '2'
+    name: Install Android app and play audio over virtual ADB
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - name: Download the Android debug APK built for this commit
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: android-debug-apk
+          path: ${{ runner.temp }}/lan-audio-apk
+      - name: Build the native Linux sender
+        run: |
+          sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources \
+            -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y --no-install-recommends build-essential cmake pkg-config libpulse-dev
+          rustup toolchain install stable --profile minimal
+          cargo +stable build --locked -p lan_audio_server --bin desktop_headless
+      - name: Enable hardware acceleration on hosted runner
+        run: |
+          test -c /dev/kvm
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Boot emulator and run the app
+        uses: ReactiveCircus/android-emulator-runner@1dcd0090116d15e7c562f8db72807de5e036a4ed # v2.34.0
+        env:
+          LAN_AUDIO_TEST_APK: ${{ runner.temp }}/lan-audio-apk/app-debug.apk
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim
+          script: bash scripts/test_android_emulator_playback.sh
+      - name: Preserve emulator test logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: v2-emulator-playback-logs
+          path: artifacts/emulator-test/
+          if-no-files-found: ignore
