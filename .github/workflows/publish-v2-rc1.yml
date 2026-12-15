@@ -1,0 +1,153 @@
+name: Publish LAN Audio v2.0.0-rc.1
+on:
+  push:
+    branches: [release/v2.0.0-rc.1]
+
+permissions: {}
+concurrency:
+  group: lan-audio-v2-0-0-rc1
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'MengBad/lan-audio' && github.ref == 'refs/heads/release/v2.0.0-rc.1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE: 1c36ecf459ed4897c5f6482e93017f3af0857937
+      TAG: v2.0.0-rc.1
+    steps:
+      - name: Validate known candidate CI runs and assemble exact artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/lan-audio-rc1"
+          mkdir -p "$work/assets"
+          echo "RC_WORK=$work" >> "$GITHUB_ENV"
+          python3 - "$work" <<'PY'
+          import hashlib, json, os, shutil, subprocess, sys, time, zipfile
+          from pathlib import Path
+
+          def gh(*args):
+              return subprocess.check_output(["gh", *map(str,args)])
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          source = os.environ["SOURCE"]
+          root = Path(sys.argv[1])
+          outputs = root / "assets"
+          paths = {
+              "desktop": "vnext-sender-package.yml",
+              "android": "build-android.yml",
+              "sender": "vnext-sender-ci.yml",
+          }
+          deadline = time.monotonic() + 1500
+          runs = {}
+          while len(runs) < len(paths) and time.monotonic() < deadline:
+              for key, path in paths.items():
+                  if key in runs:
+                      continue
+                  data = json.loads(gh("api", f"repos/{repo}/actions/runs?event=pull_request&head_sha={source}&per_page=30"))
+                  eligible = [r for r in data["workflow_runs"] if r["head_sha"] == source
+                              and r["head_repository"]["full_name"] == repo
+                              and r["head_branch"] == "v2/package/initial"
+                              and r["path"].split("@", 1)[0] == f".github/workflows/{path}"]
+                  good = next((r for r in eligible if r["conclusion"] == "success"), None)
+                  if good:
+                      runs[key] = good["id"]
+                      print(f"Verified {path}: {good['id']}", flush=True)
+                  elif eligible and all(r["status"] == "completed" for r in eligible):
+                      raise SystemExit(f"{path} did not pass for the candidate: {[(r['id'], r['conclusion']) for r in eligible]}")
+              if len(runs) < len(paths):
+                  time.sleep(20)
+          assert len(runs) == len(paths), "Candidate workflows did not all finish before the deadline"
+          android_jobs = json.loads(gh("api", f"repos/{repo}/actions/runs/{runs['android']}/jobs?per_page=100"))["jobs"]
+          emu = [j for j in android_jobs if j["name"] == "Install Android app and play audio over virtual ADB"]
+          assert len(emu) == 1 and emu[0]["conclusion"] == "success"
+          print(f"Android emulator: https://github.com/{repo}/actions/runs/{runs['android']}/job/{emu[0]['id']}", flush=True)
+          packages = {
+              "candidate-not-release-windows-x64": ("desktop", [("lan-audio-sender-v2.0.0-windows-x64-setup.exe", "lan-audio-sender-v2.0.0-rc.1-windows-x64-setup.exe")]),
+              "candidate-not-release-linux-x64": ("desktop", [("lan-audio-sender-v2.0.0-linux-x64.deb", "lan-audio-sender-v2.0.0-rc.1-linux-x64.deb")]),
+              "candidate-not-release-macos-x64": ("desktop", [("lan-audio-sender-v2.0.0-macos-x64-app.zip", "lan-audio-sender-v2.0.0-rc.1-macos-x64-app.zip")]),
+              "candidate-not-release-macos-arm64": ("desktop", [("lan-audio-sender-v2.0.0-macos-arm64-app.zip", "lan-audio-sender-v2.0.0-rc.1-macos-arm64-app.zip")]),
+              "android-release-apks": ("android", [(f"app-{abi}-release.apk", f"lan-audio-android-{abi}-v2.0.0-rc.1.apk") for abi in ("armeabi-v7a", "arm64-v8a", "x86_64")]),
+          }
+          expected = []
+          for name, (key, files) in packages.items():
+              run_id = runs[key]
+              matches = json.loads(gh("api", f"repos/{repo}/actions/runs/{run_id}/artifacts?name={name}"))["artifacts"]
+              matches = [a for a in matches if a["name"] == name and not a["expired"]]
+              assert len(matches) == 1
+              art = matches[0]
+              expected.append({"id": art["id"], "name": name, "digest": art["digest"], "run": run_id, "files": files})
+          for item in expected:
+              path = f"repos/{repo}/actions/artifacts/{item['id']}"
+              metadata = json.loads(gh("api", path))
+              assert not metadata["expired"] and metadata["name"] == item["name"]
+              assert metadata["digest"] == item["digest"]
+              assert metadata["workflow_run"]["id"] == item["run"] and metadata["workflow_run"]["head_sha"] == source
+              archive = root / f"{item['id']}.zip"
+              with archive.open("wb") as f:
+                  subprocess.run(["gh", "api", path + "/zip"], stdout=f, check=True)
+              with archive.open("rb") as f:
+                  assert "sha256:" + hashlib.file_digest(f, "sha256").hexdigest() == item["digest"]
+              with zipfile.ZipFile(archive) as z:
+                  for orig, dest in item["files"]:
+                      assert z.namelist().count(orig) == 1
+                      with z.open(orig) as src, (outputs / dest).open("xb") as out:
+                          shutil.copyfileobj(src,out)
+                  if "SHA256SUMS.txt" in z.namelist():
+                      want = z.read("SHA256SUMS.txt").decode().split()[0]
+                      with (outputs / item["files"][0][1]).open("rb") as f:
+                          assert hashlib.file_digest(f, "sha256").hexdigest() == want
+          packages = sorted(outputs.iterdir())
+          assert len(packages) == 7 and all(p.stat().st_size > 0 for p in packages)
+          with (outputs / "SHA256SUMS.txt").open("w") as checks:
+              for p in packages:
+                  with p.open("rb") as f:
+                      checks.write(f"{hashlib.file_digest(f,'sha256').hexdigest()}  {p.name}\n")
+          (root / "emulator-url.txt").write_text(f"https://github.com/{repo}/actions/runs/{runs['android']}/job/{emu[0]['id']}\n")
+          PY
+          (cd "$work/assets" && sha256sum -c SHA256SUMS.txt)
+      - name: Publish only the opted-in GitHub pre-release
+        shell: bash
+        run: |
+          set -euo pipefail
+          before="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          test "$before" = 'v1.23'
+          ref="$(git ls-remote --refs "https://github.com/$GITHUB_REPOSITORY.git" "refs/tags/$TAG")"
+          if [[ -n "$ref" ]]; then
+            echo "Pre-release tag is already present; stop rather than replace it."
+            exit 1
+          fi
+          cat > "$RC_WORK/notes.md" <<'NOTES'
+          ## LAN Audio v2.0.0-rc.1 · Preview / 预发布
+          
+          This preview does not replace v1.23. The packages are unchanged from the candidate CI run; they may display 2.0.0 in the app.
+          本版不替换 v1.23 稳定版。安装包为候选 CI 的原始构建，应用内可能显示 2.0.0。
+          
+          - 发送端：Windows x64、Linux x64（Ubuntu 24.04 构建基线）、macOS 13+（Intel 与 Apple Silicon）；Android APK 为接收端，大部分手机选 arm64-v8a。
+          - 候选版三组 CI 通过。[Linux → Android 模拟器](EMULATOR_JOB_URL) 用虚拟 ADB 验证 Opus 传输、解码与播放端写入；这是调试 APK 测试。没有完成 Windows/macOS 的实际发送链路、实体 Wi-Fi/USB 或正式包端到端验收。
+          - Windows 安装包无 Authenticode 签名。macOS 仅临时签名、未做 Developer ID 签名或公证，并需系统音频采集权限；系统可能阻止安装。请勿为测试关闭系统防护。
+          - Linux 需要正在运行的 PulseAudio 或 PipeWire-Pulse，以及默认输出设备的 monitor 音源。
+          - [候选变更与安装说明](https://github.com/MengBad/lan-audio/pull/21)。下载后用 SHA256SUMS.txt 核对文件完整性。
+          NOTES
+          emulator_url="$(cat "$RC_WORK/emulator-url.txt")"
+          sed -i "s|EMULATOR_JOB_URL|$emulator_url|g" "$RC_WORK/notes.md"
+          gh release create "$TAG" "$RC_WORK"/assets/* --repo "$GITHUB_REPOSITORY" --target "$SOURCE" \
+            --title "LAN Audio $TAG" --notes-file "$RC_WORK/notes.md" --prerelease --latest=false
+      - name: Verify the public release, exact assets, and the stable release pointer
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.sha')" = "$SOURCE"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > "$RC_WORK/release.json"
+          jq -e --arg tag "$TAG" '.tag_name == $tag and .prerelease and (.draft | not) and (.assets | length == 8)' "$RC_WORK/release.json"
+          while read -r hash filename; do
+            jq -e --arg name "$filename" --arg digest "sha256:$hash" 'any(.assets[]; .name == $name and .state == "uploaded" and .digest == $digest)' "$RC_WORK/release.json"
+          done < "$RC_WORK/assets/SHA256SUMS.txt"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = 'v1.23'
+          jq -r .html_url "$RC_WORK/release.json"
