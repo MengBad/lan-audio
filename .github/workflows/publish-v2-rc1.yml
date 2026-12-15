@@ -6,7 +6,7 @@ on:
 permissions: {}
 concurrency:
   group: lan-audio-v2-0-0-rc1
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   publish:
@@ -42,8 +42,18 @@ jobs:
           paths = {
               "desktop": "vnext-sender-package.yml",
               "android": "build-android.yml",
-              "sender": "vnext-sender-ci.yml",
           }
+          # The only change since the green sender run is an Android-only guard.
+          baseline = "2e3e7ce09ae6b28ebab19ecf9331fb8af150dcb8"
+          old_sender = json.loads(gh("api", f"repos/{repo}/actions/runs/49593419873"))
+          assert (old_sender["head_sha"], old_sender["conclusion"]) == (baseline, "success")
+          assert old_sender["path"].split("@", 1)[0] == ".github/workflows/vnext-sender-ci.yml"
+          delta = json.loads(gh("api", f"repos/{repo}/compare/{baseline}...{source}"))
+          assert delta["ahead_by"] == 1 and delta["behind_by"] == 0
+          assert [(f["filename"], f["status"], f["additions"], f["deletions"]) for f in delta["files"]] == [
+              ("apps/android_flutter/android/app/src/main/kotlin/com/example/lan_audio_android_mvp/MainActivity.kt", "modified", 1, 0)
+          ]
+          print("Sender source and CI unchanged from passing sender run 49593419873", flush=True)
           deadline = time.monotonic() + 1500
           runs = {}
           while len(runs) < len(paths) and time.monotonic() < deadline:
