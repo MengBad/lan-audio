@@ -1807,7 +1807,7 @@ dependencies = [
 
 [[package]]
 name = "lan_audio_desktop"
-version = "1.22.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "lan_audio_protocol",
@@ -1825,7 +1825,7 @@ dependencies = [
 
 [[package]]
 name = "lan_audio_domain"
-version = "1.22.0"
+version = "2.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1834,7 +1834,7 @@ dependencies = [
 
 [[package]]
 name = "lan_audio_protocol"
-version = "1.22.0"
+version = "2.0.0"
 dependencies = [
  "lan_audio_domain",
  "serde",
@@ -1845,7 +1845,7 @@ dependencies = [
 
 [[package]]
 name = "lan_audio_server"
-version = "1.22.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1853,6 +1853,7 @@ dependencies = [
  "futures-util",
  "if-addrs",
  "lan_audio_protocol",
+ "libpulse-binding",
  "mdns-sd",
  "opus",
  "rubato",
@@ -1916,6 +1917,33 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b67380fd3b2fbe7527a606e18729d21c6f3951633d0500574c4dc22d2d638b9f"
 dependencies = [
  "cfg-if",
+ "winapi",
+]
+
+[[package]]
+name = "libpulse-binding"
+version = "2.30.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "909eb3049e16e373680fe65afe6e2a722ace06b671250cc4849557bc57d6a397"
+dependencies = [
+ "bitflags 2.11.0",
+ "libc",
+ "libpulse-sys",
+ "num-derive",
+ "num-traits",
+ "winapi",
+]
+
+[[package]]
+name = "libpulse-sys"
+version = "1.23.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d74371848b22e989f829cc1621d2ebd74960711557d8b45cfe740f60d0a05e61"
+dependencies = [
+ "libc",
+ "num-derive",
+ "num-traits",
+ "pkg-config",
  "winapi",
 ]
 
@@ -2165,6 +2193,17 @@ name = "num-conv"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c6673768db2d862beb9b39a78fdcb1a69439615d5794a1be50caa9bc92c81967"
+
+[[package]]
+name = "num-derive"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ed3955f1a9c7c0c15e092f9c887db08b1fc683305fdf6eb6684f22555355e202"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.117",
+]
 
 [[package]]
 name = "num-integer"

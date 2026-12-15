@@ -112,13 +112,13 @@ void main() {
 
     // Core Audio Console Dark components are mounted in PlayPage
     expect(find.byType(ModeSelectorWidget), findsOneWidget);
-    expect(find.byType(DangerActionButton), findsOneWidget);
+    expect(find.byType(DangerActionButton), findsNothing);
 
     // Status orb: AnimatedContainer exists (100px orb in PlayPage)
     expect(find.byType(AnimatedContainer), findsWidgets);
 
-    // DangerActionButton has correct label
-    expect(find.text('Stop Playback'), findsOneWidget);
+    // No redundant stop control until there is playback to stop.
+    expect(find.text('Stop Playback'), findsNothing);
 
     // MoreServerData is the shared server contract consumed by ConnectPage.
     expect(
@@ -185,8 +185,7 @@ void main() {
     expect(find.byType(LatencyChartWidget), findsOneWidget);
     expect(find.byType(ModeSelectorWidget), findsOneWidget);
     // §10 decision ①: DangerActionButton is hidden while connected (the
-    // Disconnect button owns the stop action); its mount contract is
-    // covered by the app-entry test (disconnected state shows it).
+    // Disconnect button owns the stop action).
     expect(find.byType(DangerActionButton), findsNothing);
 
     // Passed-in status label/text are surfaced in the compact status area.

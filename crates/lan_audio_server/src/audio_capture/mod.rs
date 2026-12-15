@@ -21,6 +21,16 @@ use tokio::time::{sleep_until, Instant};
 
 pub mod pcm_accumulator;
 
+#[cfg(target_os = "linux")]
+mod linux_loopback;
+#[cfg(target_os = "macos")]
+mod macos_loopback;
+
+#[cfg(target_os = "linux")]
+pub use linux_loopback::LinuxLoopbackCapture;
+#[cfg(target_os = "macos")]
+pub use macos_loopback::MacosLoopbackCapture;
+
 #[cfg(target_os = "windows")]
 #[path = "windows_loopback_windows.rs"]
 mod windows_loopback_impl;

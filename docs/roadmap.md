@@ -1,8 +1,15 @@
 # Project Roadmap
 
-## Current Position (v1.23)
+## 2.0 development
 
-- Current version (short version): `1.23`
+See the [2.0 architecture, UX and measurement milestones](vnext_2_0.md). The
+local preview is not a release, and the current protocol defaults and rollback
+remain intact.
+
+## Current Position (v2.0.0)
+
+- Current version (short version): `2.0.0`
+- Candidate state: unreleased; platform and device acceptance pending
 - Latest release: `v1.23`
 - Default runtime path: `windows_loopback + v2_header + opus`
 - Maintained rollback path: `legacy_las1 + pcm16`

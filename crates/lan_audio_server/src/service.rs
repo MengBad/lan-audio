@@ -24,6 +24,7 @@ pub struct LanAudioService {
     active_audio_mode: Arc<std::sync::Mutex<AudioMode>>,
     data_plane_router: Arc<std::sync::Mutex<DataPlaneRouter>>,
     reverse_channel: std::sync::Mutex<Option<ReverseChannelServer>>,
+    stop_requested: std::sync::atomic::AtomicBool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -72,6 +73,7 @@ impl LanAudioService {
             active_audio_mode,
             data_plane_router: Arc::new(std::sync::Mutex::new(router)),
             reverse_channel: std::sync::Mutex::new(Some(reverse_channel)),
+            stop_requested: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
@@ -134,14 +136,29 @@ impl LanAudioService {
     }
 
     pub async fn run_until_shutdown(&self) -> anyhow::Result<()> {
+        // Register before setup so an early Stop cannot disappear during bind.
+        let mut external_stop_rx = self.shutdown_tx.subscribe();
+        if self
+            .stop_requested
+            .load(std::sync::atomic::Ordering::Acquire)
+        {
+            return Ok(());
+        }
         let registry = ClientRegistry::new(Arc::clone(&self.metrics));
-        let transport = BroadcastTransport::new(
+        let transport = match BroadcastTransport::new(
             Arc::clone(&self.cfg),
             Arc::clone(&self.metrics),
             registry.clone(),
             self.data_plane_router(),
         )
-        .await?;
+        .await
+        {
+            Ok(transport) => transport,
+            Err(error) => {
+                self.stop();
+                return Err(error);
+            }
+        };
         let session_server = SessionServer::new(
             Arc::clone(&self.cfg),
             Arc::clone(&self.metrics),
@@ -160,6 +177,7 @@ impl LanAudioService {
         };
 
         let mut handles = Vec::new();
+        let mut critical = tokio::task::JoinSet::new();
         if self.cfg.transport_mode.as_str() == "wifi" {
             let rx = self.shutdown_tx.subscribe();
             let mdns_rx = self.shutdown_tx.subscribe();
@@ -179,11 +197,11 @@ impl LanAudioService {
         {
             let transport = transport.clone();
             let rx = self.shutdown_tx.subscribe();
-            handles.push(tokio::spawn(async move { transport.run(rx).await }));
+            critical.spawn(async move { ("audio transport", transport.run(rx).await) });
         }
         {
             let rx = self.shutdown_tx.subscribe();
-            handles.push(tokio::spawn(async move { session_server.run(rx).await }));
+            critical.spawn(async move { ("session service", session_server.run(rx).await) });
         }
         {
             let metrics = Arc::clone(&self.metrics);
@@ -226,17 +244,29 @@ impl LanAudioService {
 
         info!("lan audio service started");
 
-        let mut external_stop_rx = self.shutdown_tx.subscribe();
-        tokio::select! {
-            _ = tokio::signal::ctrl_c() => {
-                info!("ctrl_c received, shutting down");
-            }
+        let outcome = tokio::select! {
+            biased;
             _ = external_stop_rx.recv() => {
                 info!("received stop signal, shutting down");
+                Ok(())
+            }
+            result = tokio::signal::ctrl_c() => {
+                info!("ctrl_c received, shutting down");
+                result.map_err(anyhow::Error::from)
+            }
+            result = critical.join_next() => critical_service_outcome(result),
+        };
+        self.stop();
+
+        while let Some(result) = critical.join_next().await {
+            match result {
+                Ok((_, Ok(()))) => {}
+                Ok((name, Err(err))) => {
+                    warn!(subsystem = name, error = %err, "shutdown task failed")
+                }
+                Err(err) => warn!(error = %err, "shutdown task join error"),
             }
         }
-        let _ = self.shutdown_tx.send(());
-
         for h in handles {
             match h.await {
                 Ok(Ok(())) => {}
@@ -244,16 +274,45 @@ impl LanAudioService {
                 Err(err) => warn!(error = %err, "join error"),
             }
         }
-        Ok(())
+        outcome
     }
 
     pub fn stop(&self) {
+        self.stop_requested
+            .store(true, std::sync::atomic::Ordering::Release);
         if let Some(mut rc) = self.reverse_channel.lock().unwrap().take() {
             rc.stop();
             info!("reverse channel server stopped");
         }
         let _ = &self.adb_reverse_manager;
         let _ = self.shutdown_tx.send(());
+    }
+}
+
+fn critical_service_outcome(
+    result: Option<Result<(&'static str, anyhow::Result<()>), tokio::task::JoinError>>,
+) -> anyhow::Result<()> {
+    match result {
+        Some(Ok((name, Ok(())))) => Err(anyhow::anyhow!("{name} unexpectedly stopped")),
+        Some(Ok((name, Err(err)))) => Err(err.context(format!("{name} failed"))),
+        Some(Err(err)) => Err(anyhow::Error::new(err).context("critical sender task failed")),
+        None => Err(anyhow::anyhow!("no critical sender tasks remain")),
+    }
+}
+
+#[cfg(test)]
+mod lifecycle_tests {
+    use super::critical_service_outcome;
+
+    #[test]
+    fn startup_errors_cannot_be_reported_as_a_running_service() {
+        let error = critical_service_outcome(Some(Ok((
+            "audio transport",
+            Err(anyhow::anyhow!("system audio permission denied")),
+        ))))
+        .unwrap_err();
+        assert!(format!("{error:#}").contains("permission denied"));
+        assert!(critical_service_outcome(Some(Ok(("session service", Ok(()))))).is_err());
     }
 }
 

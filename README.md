@@ -21,7 +21,9 @@
 
 ---
 
-Current version: `1.23`
+Current version: `2.0.0`
+
+This development snapshot is **unreleased**. The latest published release is v1.23.
 
 ## Overview
 

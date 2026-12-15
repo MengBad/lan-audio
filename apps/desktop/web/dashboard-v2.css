@@ -1,0 +1,110 @@
+/* LAN Audio next: the station surface. Keep Tauri's existing app/IPC entry. */
+:root {
+  --station-edge: color-mix(in srgb, var(--teal) 38%, var(--line));
+  --station-surface: color-mix(in srgb, var(--bg2) 90%, var(--teal));
+}
+
+body { background: var(--bg); }
+.app { max-width: 640px; padding-inline: clamp(10px, 3.4vw, 24px); }
+.header { min-height: 42px; }
+.brand { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.brand-mark {
+  display: grid;
+  grid-template-columns: repeat(3, 3px);
+  gap: 3px;
+  place-content: center;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--station-edge);
+  border-radius: 9px;
+  background: var(--teal-dim);
+  color: var(--teal);
+  flex: 0 0 auto;
+}
+.brand-mark i { width: 3px; height: 8px; background: currentColor; border-radius: 4px; }
+.brand-mark i:nth-child(2) { height: 15px; }
+.brand-mark i:nth-child(3) { height: 11px; }
+
+.card.hero-card {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: clamp(14px, 4vw, 22px);
+  border-color: var(--station-edge);
+  background: linear-gradient(145deg, var(--station-surface), var(--bg2) 65%);
+}
+.hero-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: .24;
+  background:
+    radial-gradient(ellipse at 100% 0, var(--teal-glow), transparent 72%),
+    repeating-linear-gradient(115deg, transparent 0 19px, var(--line) 20px 21px);
+  mask-image: linear-gradient(115deg, transparent 22%, #000 96%);
+  transition: opacity var(--dur-state) ease;
+}
+.hero-card[data-tone="live"]::before { opacity: 1; }
+.station-topline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.station-transport {
+  padding: 3px 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-chip);
+  font: 10px/1.4 var(--mono);
+  color: var(--text2);
+}
+.station-headline {
+  margin-top: 10px;
+  font-size: clamp(20px, 5vw, 28px);
+  font-weight: 690;
+  line-height: 1.15;
+  letter-spacing: -.035em;
+  overflow-wrap: anywhere;
+}
+.station-insights {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding-block: 5px;
+  margin-top: 4px;
+  color: var(--text2);
+  font-size: 11px;
+}
+.station-insights .addr { margin: 0; }
+.station-insights .addr:empty { display: none; }
+.station-receivers { flex: 0 0 auto; font-family: var(--mono); }
+.station-feedback {
+  min-height: 0;
+  color: var(--teal);
+  font-size: 12px;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+.station-feedback:empty, .hero-card .error-text:empty { display: none; }
+.hero-card .primary {
+  min-height: 42px;
+  transition: opacity var(--dur-fast), background var(--dur-fast), transform var(--dur-fast);
+}
+.hero-card .primary:active:not(:disabled) { transform: translateY(1px); }
+.hero-card .qr-row.visible { animation: station-reveal var(--dur-state) ease both; }
+@keyframes station-reveal {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.hero-card .next-step { margin-top: 8px; text-align: left; line-height: 1.45; }
+.station-setting-summary { min-height: 24px; }
+.station-setting-header { color: var(--text); }
+.station-setting-content { padding-top: 10px; }
+.platform-hidden { display: none !important; }
+.station-setting-content .field > label { color: var(--text2); }
+@media (prefers-reduced-motion: reduce) {
+  .hero-card::before, .hero-card .primary, .hero-card .qr-row.visible { animation: none; transition: none; }
+  .hero-card .primary:active:not(:disabled) { transform: none; }
+}
+@media (forced-colors: active) {
+  .brand-mark, .card.hero-card, .station-transport { border-color: CanvasText; }
+  .station-headline, .station-feedback { color: CanvasText; }
+}

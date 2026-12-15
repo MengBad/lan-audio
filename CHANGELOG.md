@@ -2,7 +2,14 @@
 
 All notable changes to LAN Audio are documented in this file.
 
-The format follows Keep a Changelog, and this project uses `v<major.minor>` release tags.
+The format follows Keep a Changelog, and this project uses `v<major.minor>[.<patch>]` release tags.
+
+## [2.0.0] - Unreleased
+
+- Revamped the desktop dashboard and Android Play experience, including responsive layouts, clear connection actions, and reduced-motion behavior.
+- Added experimental Linux and macOS system-audio sender paths and cross-platform build checks. Windows loopback remains the stable default; real-device acceptance and platform packaging remain pending.
+- Added a baseline comparison tool for collecting performance evidence without claiming a performance gain. The default v2/Opus stream and legacy/PCM16 rollback remain in place.
+- See the [candidate plan and acceptance gates](docs/vnext_2_0.md) before tagging or publishing.
 
 ## [1.23] - 2026-12-13
 

@@ -14,24 +14,24 @@ fn print_help() {
 desktop_headless
 
 Recommended default path:
-  --audio-source windows_loopback --data-plane v2_header --codec opus
+  --audio-source system_audio --data-plane v2_header --codec opus
 
 USB mode:
   --transport usb --adb-serial <serial>
 
 Rollback path:
-  --audio-source windows_loopback --data-plane legacy_las1 --codec pcm16
+  --audio-source system_audio --data-plane legacy_las1 --codec pcm16
 
 Force rollback (overrides data-plane and codec to legacy_las1+pcm16):
   --force-rollback
 
 Common options:
-  --audio-source <windows_loopback|synthetic>
+  --audio-source <system_audio|windows_loopback|linux_loopback|macos_loopback|synthetic>
   --data-plane <v2_header|legacy_las1>
   --codec <opus|pcm16>
   --transport <wifi|usb>
   --adb-serial <serial>
-  --audio-mode <low_latency|balanced|high_quality>
+  --audio-mode <ultra_low_latency|low_latency|balanced|high_quality>
   --force-rollback
   --no-audio-fallback
   --capture-dump-wav

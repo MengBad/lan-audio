@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
 #[derive(Debug, Default)]
@@ -18,6 +18,7 @@ pub struct Metrics {
     capture_sample_rate: AtomicU64,
     capture_channels: AtomicU64,
     capture_buffer_frames: AtomicU64,
+    capture_buffer_available: AtomicBool,
     capture_last_peak: RwLock<f32>,
     capture_last_rms: RwLock<f32>,
     current_audio_source: RwLock<String>,
@@ -55,6 +56,7 @@ pub struct MetricsSnapshot {
     pub capture_sample_rate: u64,
     pub capture_channels: u64,
     pub capture_buffer_frames: u64,
+    pub capture_buffer_available: bool,
     pub capture_last_peak: f32,
     pub capture_last_rms: f32,
     pub last_capture_pts_ms: u64,
@@ -157,6 +159,7 @@ impl Metrics {
     pub fn set_capture_buffer_frames(&self, frames: u32) {
         self.capture_buffer_frames
             .store(frames as u64, Ordering::Relaxed);
+        self.capture_buffer_available.store(true, Ordering::Release);
     }
 
     pub fn set_capture_level(&self, peak: f32, rms: f32) {
@@ -278,6 +281,7 @@ impl Metrics {
             negotiated_codec,
             capture_sample_rate: self.capture_sample_rate.load(Ordering::Relaxed),
             capture_channels: self.capture_channels.load(Ordering::Relaxed),
+            capture_buffer_available: self.capture_buffer_available.load(Ordering::Acquire),
             capture_buffer_frames: self.capture_buffer_frames.load(Ordering::Relaxed),
             capture_last_peak,
             capture_last_rms,
@@ -293,6 +297,15 @@ impl Metrics {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unreported_capture_buffer_is_not_a_zero_measurement() {
+        let metrics = Metrics::default();
+        assert!(!metrics.snapshot().capture_buffer_available);
+        metrics.set_capture_buffer_frames(0);
+        assert!(metrics.snapshot().capture_buffer_available);
+        assert_eq!(metrics.snapshot().capture_buffer_frames, 0);
+    }
 
     #[test]
     fn metrics_snapshot_changes() {
