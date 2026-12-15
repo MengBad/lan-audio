@@ -10,15 +10,32 @@ logs=artifacts/emulator-test
 mkdir -p "$logs"
 sender_pid=
 cleanup() {
-  "${adb_at[@]}" logcat -d -v threadtime > "$logs/logcat.txt" 2>&1 || true
+  timeout 15s "${adb_at[@]}" logcat -d -v threadtime > "$logs/logcat.txt" 2>&1 || true
+  timeout 15s "${adb_at[@]}" shell dumpsys activity activities > "$logs/activities.txt" 2>&1 || true
+  pactl list short sink-inputs > "$logs/audio-sink-inputs.txt" 2>&1 || true
   if [[ -n "$sender_pid" ]]; then kill "$sender_pid" 2>/dev/null || true; fi
 }
 trap cleanup EXIT
 
 "${adb_at[@]}" install -r -g "$apk"
 "${adb_at[@]}" logcat -c
-"${adb_at[@]}" shell am start -W -n "$pkg/.MainActivity" | tee "$logs/start.txt"
-grep -Eq '^Status: ok' "$logs/start.txt"
+timeout 15s "${adb_at[@]}" shell am start -n "$pkg/.MainActivity" | tee "$logs/start.txt"
+started=0
+for _ in {1..30}; do
+  timeout 10s "${adb_at[@]}" shell dumpsys activity activities > "$logs/start-activity.txt"
+  timeout 10s "${adb_at[@]}" logcat -d -v brief -s flutter:I > "$logs/start-flutter.txt"
+  if grep -Eq '(topResumedActivity|mResumedActivity).*com[.]example[.]lan_audio_android_mvp/[.]MainActivity' "$logs/start-activity.txt" &&
+     grep -Fq 'UI build: audio-console-dark-' "$logs/start-flutter.txt"; then
+    started=1
+    break
+  fi
+  sleep 2
+done
+if [[ "$started" != 1 ]]; then
+  echo "Android did not resume MainActivity and initialize the Flutter UI" >&2
+  exit 1
+fi
+timeout 12s "${adb_at[@]}" exec-out screencap -p > "$logs/started.png" || true
 RUST_LOG=info target/debug/desktop_headless --audio-source synthetic --no-audio-fallback \
   --data-plane v2_header --codec opus --transport usb --adb-serial "$serial" \
   > "$logs/sender.txt" 2>&1 &
@@ -65,6 +82,7 @@ if len(playing) < 2 or len(decoded) < 2:
 print(f"Virtual ADB playback: {len(playing)} active playback samples and {len(decoded)} successful decode intervals")
 PY
   then
+    pactl list short sink-inputs > "$logs/playback-sink-inputs.txt" 2>&1 || true
     debug_broadcast -a lan_audio.debug.STOP_PLAYBACK
     exit 0
   fi

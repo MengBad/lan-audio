@@ -151,7 +151,7 @@ jobs:
         run: |
           sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources \
             -o Dir::Etc::sourceparts=-
-          sudo apt-get install -y --no-install-recommends build-essential cmake pkg-config libpulse-dev
+          sudo apt-get install -y --no-install-recommends build-essential cmake pkg-config libpulse-dev pulseaudio pulseaudio-utils
           rustup toolchain install stable --profile minimal
           cargo +stable build --locked -p lan_audio_server --bin desktop_headless
       - name: Enable hardware acceleration on hosted runner
@@ -162,6 +162,16 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           sudo udevadm settle
           test -r /dev/kvm && test -w /dev/kvm
+      - name: Provide an isolated PulseAudio sink for the emulator
+        run: |
+          p="$(mktemp -d "$RUNNER_TEMP/emulator-pulse.XXXXXX")"
+          printf '%s\n' "load-module module-native-protocol-unix socket=$p/native" \
+            "load-module module-null-sink sink_name=emulator_audio rate=48000 channels=2" \
+            "set-default-sink emulator_audio" > "$p/emulator.pa"
+          pulseaudio -nF "$p/emulator.pa" --daemonize=yes --exit-idle-time=-1 --use-pid-file=no \
+            --log-target="file:$p/pulse.log"
+          PULSE_SERVER="unix:$p/native" pactl get-default-sink | grep -Fx emulator_audio
+          printf 'PULSE_SERVER=unix:%s/native\nPULSE_SINK=emulator_audio\n' "$p" >> "$GITHUB_ENV"
       - name: Boot emulator and run the app
         uses: ReactiveCircus/android-emulator-runner@1dcd0090116d15e7c562f8db72807de5e036a4ed # v2.34.0
         env:
