@@ -1,0 +1,72 @@
+name: v2 Android emulator playback
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/vnext-android-emulator.yml'
+      - 'apps/android_flutter/**'
+      - 'crates/lan_audio_protocol/**'
+      - 'crates/lan_audio_server/**'
+      - 'scripts/test_android_emulator_playback.sh'
+      - 'Cargo.lock'
+      - 'Cargo.toml'
+
+permissions:
+  contents: read
+concurrency:
+  group: lan-audio-emulator-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  playback:
+    name: Install Android app and play audio over virtual ADB
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v5.0.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@fd55f4c5af5b953cc57a2be44cb082c8f6635e8e # v2.21.0
+        with:
+          flutter-version: '3.41.6'
+      - name: Build the native Linux sender and Android debug APK
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake pkg-config libpulse-dev
+          rustup toolchain install stable --profile minimal
+          cargo +stable build --locked -p lan_audio_server --bin desktop_headless
+          (
+            cd apps/android_flutter
+            flutter pub get
+            flutter build apk --debug --target-platform android-x64
+          )
+      - name: Enable hardware acceleration on hosted runner
+        run: |
+          test -c /dev/kvm
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Boot emulator and run the app
+        uses: ReactiveCircus/android-emulator-runner@1dcd0090116d15e7c562f8db72807de5e036a4ed # v2.34.0
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim
+          script: bash scripts/test_android_emulator_playback.sh
+      - name: Preserve emulator test logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: v2-emulator-playback-logs
+          path: artifacts/emulator-test/
+          if-no-files-found: ignore
