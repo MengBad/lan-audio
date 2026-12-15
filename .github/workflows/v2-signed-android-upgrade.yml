@@ -1,0 +1,64 @@
+name: LAN Audio signed Android upgrade validation
+on:
+  push:
+    branches: [v2/android-upgrade-validation]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  upgrade:
+    if: github.repository == 'MengBad/lan-audio'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      UPGRADE_WORK: ${{ runner.temp }}/lan-audio-upgrade
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - name: Fetch exact signed v1.23 and v2 candidate APKs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$UPGRADE_WORK"
+          cd "$UPGRADE_WORK"
+          stable="lan-audio-android-x86_64-v1.23.apk"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/v1.23" > release.json
+          stable_hash="$(jq -er --arg name "$stable" '.assets[] | select(.name == $name) | .digest | select(test("^sha256:[0-9a-f]{64}$")) | split(":")[1]' release.json)"
+          curl --fail --silent --show-error --location --retry 2 "https://github.com/$GITHUB_REPOSITORY/releases/download/v1.23/$stable" -o stable.apk
+          echo "$stable_hash  stable.apk" | sha256sum -c
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16926262970" | jq -e '.workflow_run.head_sha == "1c36ecf459ed4897c5f6482e93017f3af0857937" and .digest == "sha256:b9c399246a5b473fadc0c966e2b041fc92038353010ab9ab6db3ca3742d40d9c"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16926262970/zip" > candidate.zip
+          echo "b9c399246a5b473fadc0c966e2b041fc92038353010ab9ab6db3ca3742d40d9c  candidate.zip" | sha256sum -c
+          unzip -p candidate.zip app-x86_64-release.apk > candidate.apk
+          signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          for file in stable.apk candidate.apk; do
+            "$signer" verify --print-certs "$file" | grep -Fx 'Signer #1 certificate SHA-256 digest: 4d3fc0d74e62e543e3fd037fa5af922c6a2a2366718b4894d74da87402fdf508'
+          done
+      - name: Enable runner virtualization
+        shell: bash
+        run: |
+          test -c /dev/kvm
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+          test -w /dev/kvm
+      - name: Upgrade in place on an Android emulator
+        uses: ReactiveCircus/android-emulator-runner@1dcd0090116d15e7c562f8db72807de5e036a4ed # v2.34.0
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: bash scripts/test_signed_android_upgrade.sh
+      - name: Preserve logs without APKs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: signed-android-upgrade-evidence
+          path: artifacts/android-upgrade-test/
+          if-no-files-found: ignore
