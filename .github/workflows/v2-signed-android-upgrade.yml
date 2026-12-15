@@ -33,9 +33,16 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16926262970/zip" > candidate.zip
           echo "b9c399246a5b473fadc0c966e2b041fc92038353010ab9ab6db3ca3742d40d9c  candidate.zip" | sha256sum -c
           unzip -p candidate.zip app-x86_64-release.apk > candidate.apk
-          signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          signer="$ANDROID_HOME/build-tools/35.0.1/apksigner"
+          if [[ ! -x "$signer" ]]; then sdkmanager --install 'build-tools;35.0.1'; fi
+          test -x "$signer"
           for file in stable.apk candidate.apk; do
-            "$signer" verify --print-certs "$file" | grep -Fx 'Signer #1 certificate SHA-256 digest: 4d3fc0d74e62e543e3fd037fa5af922c6a2a2366718b4894d74da87402fdf508'
+            report="$("$signer" verify --verbose --print-certs "$file")"
+            echo "$file:"
+            printf '%s\n' "$report"
+            fingerprint="$(sed -nE 's/^Signer #1 certificate SHA-256 digest: ([[:xdigit:]:]+)[[:space:]]*$/\1/p' <<< "$report" | tr -d ':' | tr 'A-F' 'a-f')"
+            test "$fingerprint" = '4d3fc0d74e62e543e3fd037fa5af922c6a2a2366718b4894d74da87402fdf508'
+            test "$(grep -Ec '^Signer #[0-9]+ certificate SHA-256 digest:' <<< "$report")" = 1
           done
       - name: Enable runner virtualization
         shell: bash
