@@ -1,0 +1,25 @@
+name: Check LAN Audio v2 signing readiness
+on:
+  push:
+    branches: [release/v2-readiness]
+permissions: {}
+jobs:
+  readiness:
+    if: github.repository == 'MengBad/lan-audio' && github.ref == 'refs/heads/release/v2-readiness'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    env:
+      WINDOWS_CONFIGURED: ${{ secrets.LAN_AUDIO_WINDOWS_SIGNING_PFX_BASE64 != '' && secrets.LAN_AUDIO_WINDOWS_SIGNING_PFX_PASSWORD != '' && vars.LAN_AUDIO_WINDOWS_SIGNING_THUMBPRINT != '' }}
+      MACOS_CONFIGURED: ${{ secrets.LAN_AUDIO_MACOS_DEVELOPER_ID_P12_BASE64 != '' && secrets.LAN_AUDIO_MACOS_DEVELOPER_ID_P12_PASSWORD != '' && vars.LAN_AUDIO_MACOS_SIGNING_IDENTITY != '' && vars.LAN_AUDIO_MACOS_TEAM_ID != '' && secrets.LAN_AUDIO_MACOS_NOTARY_P8_BASE64 != '' && vars.LAN_AUDIO_MACOS_NOTARY_KEY_ID != '' && vars.LAN_AUDIO_MACOS_NOTARY_ISSUER != '' }}
+      ANDROID_CONFIGURED: ${{ secrets.LAN_AUDIO_ANDROID_RELEASE_KEYSTORE_BASE64 != '' && secrets.LAN_AUDIO_ANDROID_RELEASE_KEY_PASSWORD != '' && secrets.LAN_AUDIO_ANDROID_RELEASE_STORE_PASSWORD != '' && secrets.LAN_AUDIO_ANDROID_RELEASE_KEY_ALIAS != '' && vars.LAN_AUDIO_ANDROID_CERT_SHA256 != '' }}
+    steps:
+      - name: Check only whether signing configuration is present
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in WINDOWS_CONFIGURED MACOS_CONFIGURED ANDROID_CONFIGURED; do
+            case "${!name}" in
+              true|false) printf '%s=%s\n' "$name" "${!name}" ;;
+              *) exit 1 ;;
+            esac
+          done
