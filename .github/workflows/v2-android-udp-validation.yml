@@ -1,0 +1,72 @@
+name: LAN Audio virtual UDP playback
+on:
+  push:
+    branches: [v2/android-udp-validation]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  udp-playback:
+    if: github.repository == 'MengBad/lan-audio'
+    name: Linux sender to Android Emulator via UDP
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - name: Fetch known candidate debug APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          p="$RUNNER_TEMP/lan-audio-apk"
+          mkdir -p "$p"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16925974968" | jq -e '.workflow_run.head_sha == "1c36ecf459ed4897c5f6482e93017f3af0857937" and .digest == "sha256:f31aa8824502136152aab3d3fc2aaa96f3593978f44ff307357396e9a6e4f9a9"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16925974968/zip" > "$p/apk.zip"
+          printf '%s  %s\n' 'f31aa8824502136152aab3d3fc2aaa96f3593978f44ff307357396e9a6e4f9a9' "$p/apk.zip" | sha256sum -c
+          unzip -p "$p/apk.zip" app-debug.apk > "$p/app-debug.apk"
+      - name: Build the native Linux sender
+        run: |
+          sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources \
+            -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y --no-install-recommends build-essential cmake pkg-config libpulse-dev pulseaudio pulseaudio-utils tcpdump
+          rustup toolchain install stable --profile minimal
+          cargo +stable build --locked -p lan_audio_server --bin desktop_headless
+      - name: Enable hardware acceleration on hosted runner
+        run: |
+          test -c /dev/kvm
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Provide an isolated PulseAudio sink for the emulator
+        run: |
+          p="$(mktemp -d "$RUNNER_TEMP/emulator-pulse.XXXXXX")"
+          printf '%s\n' "load-module module-native-protocol-unix socket=$p/native" \
+            "load-module module-null-sink sink_name=emulator_audio rate=48000 channels=2" \
+            "set-default-sink emulator_audio" > "$p/emulator.pa"
+          pulseaudio -nF "$p/emulator.pa" --daemonize=yes --exit-idle-time=-1 --use-pid-file=no \
+            --log-target="file:$p/pulse.log"
+          PULSE_SERVER="unix:$p/native" pactl get-default-sink | grep -Fx emulator_audio
+          printf 'PULSE_SERVER=unix:%s/native\nPULSE_SINK=emulator_audio\n' "$p" >> "$GITHUB_ENV"
+      - name: Boot emulator and run the app
+        uses: ReactiveCircus/android-emulator-runner@1dcd0090116d15e7c562f8db72807de5e036a4ed # v2.34.0
+        env:
+          LAN_AUDIO_TEST_APK: ${{ runner.temp }}/lan-audio-apk/app-debug.apk
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim
+          script: bash scripts/test_android_emulator_udp.sh
+      - name: Preserve emulator test logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: v2-emulator-udp-logs
+          path: artifacts/emulator-test/
+          if-no-files-found: ignore
