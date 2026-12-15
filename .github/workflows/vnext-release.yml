@@ -318,7 +318,9 @@ jobs:
           KEY_PASSWORD: ${{ secrets.LAN_AUDIO_ANDROID_RELEASE_KEY_PASSWORD }}
           STORE_PASSWORD: ${{ secrets.LAN_AUDIO_ANDROID_RELEASE_STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.LAN_AUDIO_ANDROID_RELEASE_KEY_ALIAS }}
-          EXPECTED_CERT: ${{ vars.LAN_AUDIO_ANDROID_CERT_SHA256 }}
+          # Public signing fingerprint verified against all three v1.23 APKs.
+          # Changing it requires a reviewed signing-key rotation and upgrade test.
+          EXPECTED_CERT: '4d3fc0d74e62e543e3fd037fa5af922c6a2a2366718b4894d74da87402fdf508'
         run: |
           set -euo pipefail
           for name in P12_BASE64 KEY_PASSWORD STORE_PASSWORD KEY_ALIAS EXPECTED_CERT; do
