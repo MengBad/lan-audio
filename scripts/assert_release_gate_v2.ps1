@@ -121,7 +121,6 @@ function Assert-V2ReleaseEvidence {
     $sources = [ordered]@{
         'windows' = 'windows_loopback'
         'linux' = 'linux_loopback'
-        'macos' = 'macos_loopback'
     }
     $expected = foreach ($platform in $sources.Keys) {
         foreach ($transport in @('wifi', 'usb')) { "${platform}:$transport" }

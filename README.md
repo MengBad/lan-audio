@@ -1,7 +1,7 @@
 <p align="center">
   <h1 align="center">LAN Audio</h1>
   <p align="center">
-    Stream system audio from Windows, Linux, or macOS to Android over Wi-Fi or USB.<br/>
+    Stream system audio from Windows or Linux to Android over Wi-Fi or USB.<br/>
     Turn any Android device into a wireless speaker.
   </p>
 </p>
@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://github.com/MengBad/lan-audio/releases"><img alt="Release" src="https://img.shields.io/github/v/release/MengBad/lan-audio?color=6366f1" /></a>
   <a href="https://github.com/MengBad/lan-audio/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/github/license/MengBad/lan-audio?color=22c55e" /></a>
-  <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS%20%7C%20Android-8b5cf6" />
+  <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20Android-8b5cf6" />
 </p>
 
 <p align="center">
@@ -23,7 +23,7 @@
 
 Current version: `2.0.0`
 
-This development snapshot is **unreleased**. The latest published release is v1.23.
+The latest stable release is v1.23. [v2.0.0-rc.1](https://github.com/MengBad/lan-audio/releases/tag/v2.0.0-rc.1) is out as a preview. The planned stable v2 sender platforms are Windows and Linux; macOS remains experimental.
 
 ## Overview
 
@@ -76,7 +76,7 @@ The [Releases page](https://github.com/MengBad/lan-audio/releases) shows what is
 | :--- | :--- | :--- |
 | Sender | Windows 10/11 x64 | Setup `.exe`; captures the Windows output device via WASAPI. |
 | Sender | Linux x64 | `.deb` built on Ubuntu 24.04. Install with `sudo apt install ./<package>.deb`. Requires an active PulseAudio or PipeWire-Pulse session and a monitor for the default audio output. |
-| Sender | macOS 13+ | Match the App ZIP to Apple Silicon (arm64) or Intel (x64). Unzip, move the app to Applications, and grant screen recording or system audio capture permission when macOS prompts. Use only the signed, notarized package for regular installation. |
+| Experimental (RC only) | macOS 13+ | Match the App ZIP to Apple Silicon (arm64) or Intel (x64). Unzip, move the app to Applications, and grant screen recording or system audio capture permission when macOS prompts. The RC is ad hoc signed and not notarized; no supported stable macOS installer is planned for v2.0.0. |
 | Receiver | Android 7.0+ | Install the matching APK; most physical phones use `arm64-v8a`. Android may ask you to allow installation from the app opening the APK. |
 
 ### Connect and play

@@ -1,6 +1,6 @@
 # LAN Audio 2.0 — 连接体验与音频运行时迁移
 
-**发布目标：v2.0.0，尚未发布。** 起点为 `main@8e3ce28`（`VERSION=1.23`）。v2 首发支持 Windows、Linux、macOS 发送系统音频，Android 继续接收。候选分支与 CI 不更改现有稳定版；候选源码已同步为 2.0.0；只有系统音频真机和发布门控通过后，才创建 tag 和发布。
+**发布目标：v2.0.0，尚未发布。** 起点为 `main@8e3ce28`（`VERSION=1.23`）。正式 v2 首发支持 Windows 和 Linux 发送系统音频，Android 继续接收。因 macOS 正式签名、公证配置未齐，保留其源码、CI 和已发布的 RC 实验包，不列入正式支持。候选分支与 CI 不更改现有稳定版；候选源码已同步为 2.0.0；只有系统音频真机和发布门控通过后，才创建正式 tag 和发布。
 
 ## 产品方向
 
@@ -27,7 +27,7 @@ Android 首片在现有 Flutter 播放入口改进状态、主要动作和可滚
 |---|---|---|
 | Windows | 既有 WASAPI loopback | 保持既有默认、开机自启、VB-Cable 诊断与安全模式。真实 Windows 10/11 终端做 A/B。 |
 | Linux | 默认输出设备的 PulseAudio monitor（包括 PipeWire Pulse 兼容层） | 运行时需 libpulse 和当前用户音频会话；无 monitor 时不能接麦克风。验证默认输出切换和 USB/Wi-Fi。 |
-| macOS | ScreenCaptureKit 捕获系统输出，Swift helper 与应用一同交付 | 先以 macOS 13+ 为支持底线；验证录屏/系统音频权限拒绝与开启、签名、可分发的 app 包与不同架构。 |
+| macOS（RC 实验） | ScreenCaptureKit 捕获系统输出，Swift helper 与应用一同交付 | 先以 macOS 13+ 为支持底线；验证录屏/系统音频权限拒绝与开启、签名、可分发的 app 包与不同架构。 |
 
 CLI 可以用 `--audio-source system_audio` 选择本机采集，平台标识是 `windows_loopback`、`linux_loopback`、`macos_loopback`。一段候选代码能在三种 runner 编译不等于该平台已经发出声音，也不等于可分发。ADB USB 需要本地 adb 与 Android 授权；自动连接失败时要保留手动地址和诊断。Windows 专用启动项、VB-Cable 反向麦克风和采集 WAV 调试开关不冒充成跨平台功能。
 
@@ -39,7 +39,7 @@ CLI 可以用 `--audio-source system_audio` 选择本机采集，平台标识是
 | M0.5 三端采集 | 接入 Linux monitor 和 macOS ScreenCaptureKit，使用既有 Windows 路径；保持应用和 CLI 入口一致 | 三种 runner 构建成功；没有会话或权限时可操作的错误；真机分别采到系统声音而非麦克风 |
 | M1 运行时观测 | 在 Rust 采集、编码、分发边界记录真实队列深度、排队时长和分类发送失败；加 UI/原生线程对照数据 | 指标能在发送端与接收端分开取证；关闭观测仍走原路径；实时 Oboe 回调不增加阻塞工作 |
 | M2 分配与背压 | 用有界交接替换无界编码队列；每个客户端独立拥有发送任务；普通音频帧和配置/重连标记有不同处理策略 | 受控慢客户端不拖累健康客户端；配置标记有序且不会在拥塞中被丢弃；断开后释放资源；可关闭新路径 |
-| M3 兼容与发版 | Wi-Fi、ADB USB、原生 Oboe / AudioTrack、四档模式与多设备互测，完成 Windows/Linux/macOS 与 Android 打包 | 同硬件真机 A/B 有复现记录，CI 与发布门禁通过，执行回滚演练后再提 2.0 Release |
+| M3 兼容与发版 | Wi-Fi、ADB USB、原生 Oboe / AudioTrack、四档模式与多设备互测，完成正式 Windows/Linux 与 Android 打包 | 同硬件真机 A/B 有复现记录，CI 与发布门禁通过，执行回滚演练后再提 2.0 Release |
 
 拆分保持既有依赖方向：桌面/Android 展现 → 各端状态与命令 → Rust 运行时 → 协议/域模型。新的有界队列、接收者所有权和错误策略先作为部署开关验证，不和首屏替换同批硬切。不自动启用 v3，不删除 `legacy_las1 + pcm16`、`synthetic + v2_header` 或 `--no-adaptive-runtime`；主路径保持 `v2_header + opus`，Windows 采集默认仍是 `windows_loopback`。Linux/macOS 使用各自平台采集。
 
@@ -70,7 +70,7 @@ Android 用 Flutter widget 测试验证小屏、大字、状态和动作；Windo
 
 ## 发布前的版本与产物核对
 
-统一由根目录 `VERSION` 写入精确的 `2.0.0`，并同步 workspace Cargo、桌面 Cargo/Tauri、Android pubspec 和发布说明；Cargo.lock 需随对应依赖和包版本一起生成。Android versionCode 必须比 v1.23 构建高，应用 ID、签名接续，不做破坏性升级。Linux 提供明确的运行依赖与安装文件；macOS 可分发产物需将 helper 放在 App 内、完成签名和公证；Windows 保持现有安装及回滚入口。候选产物先跑三端到同一 Android 接收端的实际音频测试，再走正式发布流程，不以强制覆盖替代这一步。
+统一由根目录 `VERSION` 写入精确的 `2.0.0`，并同步 workspace Cargo、桌面 Cargo/Tauri、Android pubspec 和发布说明；Cargo.lock 需随对应依赖和包版本一起生成。Android versionCode 必须比 v1.23 构建高，应用 ID、签名接续，不做破坏性升级。Linux 提供明确的运行依赖与安装文件；macOS 可分发产物需将 helper 放在 App 内、完成签名和公证；Windows 保持现有安装及回滚入口。正式验收先跑 Windows/Linux 到 Android 的实际音频测试，各包含 Wi-Fi 和 USB，再走正式发布流程，不以强制覆盖替代这一步。
 
 ### 升级与保留设置
 
@@ -80,5 +80,5 @@ Android 用 Flutter widget 测试验证小屏、大字、状态和动作；Windo
 ### 候选构建与生产发布分开
 
 - `vnext-sender-ci.yml` 验证 Windows、Linux、macOS（Apple Silicon 与 Intel）编译和测试；Linux 可额外用虚拟 PulseAudio monitor 验证系统输出路径。虚拟 sink 是受控集成样本，不是实机扬声器回放。
-- `vnext-sender-package.yml` 生成 Windows 安装程序、Linux x64 DEB 和两架构 macOS App 校验包。校验包放在 Actions，不是对外 Release；macOS 临时签名不是 Developer ID 或公证，Android 正式签名沿用既有每 ABI 发布链。
-- 老 `Release (v1 only)` 流程只发布 v1 的 Windows/Android。v2 不得借老 tag 流程发出残缺产物，不得复用 v1.23 的历史手动覆盖。生产发布必须与已验证的确切版本和源码对应，并按签名、校验和与三端真实测试门控。
+- `vnext-sender-package.yml` 生成 Windows 安装程序、Linux x64 DEB 和两架构 macOS App 校验包。校验包原始产物在 Actions；已选定的校验包用于 v2.0.0-rc.1 预发布，不是正式版；macOS 临时签名不是 Developer ID 或公证，Android 正式签名沿用既有每 ABI 发布链。
+- 老 `Release (v1 only)` 流程只发布 v1 的 Windows/Android。v2 不得借老 tag 流程发出残缺产物，不得复用 v1.23 的历史手动覆盖。生产发布必须与已验证的确切版本和源码对应，并按签名、校验和与 Windows/Linux 两端共四组真实测试门控。

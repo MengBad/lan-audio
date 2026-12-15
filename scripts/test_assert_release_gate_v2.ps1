@@ -35,7 +35,7 @@ function New-GateFixture {
 }
 
 function New-DeviceFixture {
-    $matrix = foreach ($platform in @('windows', 'linux', 'macos')) {
+    $matrix = foreach ($platform in @('windows', 'linux')) {
         foreach ($transport in @('wifi', 'usb')) {
             $filename = "$platform-$transport.test-only.txt"
             $path = Join-Path $dir $filename
@@ -97,7 +97,8 @@ try {
     Confirm-Case 'inherited override' { param($g, $d) $g.human_override = @{ reason = 'v1.23 historical fixture' } } 'human_override'
     Confirm-Case 'version mismatch' { param($g, $d) $g.release_version = '1.23' } 'release_version'
     Confirm-Case 'source mismatch' { param($g, $d) $d.source_sha = 'b' * 40 } 'source_sha'
-    Confirm-Case 'partial matrix' { param($g, $d) $d.test_matrix = @($d.test_matrix | Select-Object -First 5) } 'exactly 6'
+    Confirm-Case 'partial matrix' { param($g, $d) $d.test_matrix = @($d.test_matrix | Select-Object -First 3) } 'exactly 4'
+    Confirm-Case 'experimental sender is not accepted in production' { param($g, $d) $d.test_matrix[3].platform = 'macos' } 'Invalid or duplicate'
     Confirm-Case 'duplicate route' { param($g, $d) $d.test_matrix[1].transport = 'wifi' } 'duplicate'
     Confirm-Case 'short physical run' { param($g, $d) $d.test_matrix[0].duration_sec = 1799 } 'at least 1800'
     Confirm-Case 'stale sample' { param($g, $d) $d.test_matrix[0].tested_at = '2026-11-01T08:00:00Z' } 'stale'

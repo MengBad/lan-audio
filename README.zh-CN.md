@@ -1,18 +1,18 @@
 当前版本（短版本）：`2.0.0`
 
-本分支是**未发布的开发候选版**；最新已发布版本仍为 v1.23。
+最新稳定版仍为 v1.23。[v2.0.0-rc.1](https://github.com/MengBad/lan-audio/releases/tag/v2.0.0-rc.1) 已预发布。正式 v2 的发送端范围为 Windows 和 Linux；macOS 仍为实验功能。
 
 <p align="center">
   <h1 align="center">LAN Audio</h1>
   <p align="center">
-    把 Windows、Linux 或 macOS 的系统声音通过 Wi-Fi 或 USB 传到 Android 手机播放。
+    把 Windows 或 Linux 的系统声音通过 Wi-Fi 或 USB 传到 Android 手机播放。
   </p>
 </p>
 
 <p align="center">
   <a href="https://github.com/MengBad/lan-audio/releases"><img alt="Release" src="https://img.shields.io/github/v/release/MengBad/lan-audio?color=6366f1" /></a>
   <a href="https://github.com/MengBad/lan-audio/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/github/license/MengBad/lan-audio?color=22c55e" /></a>
-  <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS%20%7C%20Android-8b5cf6" />
+  <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20Android-8b5cf6" />
 </p>
 
 <p align="center">
@@ -75,7 +75,7 @@ LAN Audio 采集电脑的系统输出而不是麦克风，将声音传到 Androi
 | :--- | :--- | :--- |
 | 发送 | Windows 10/11 x64 | `.exe` 安装程序，通过 WASAPI 采集系统输出。 |
 | 发送 | Linux x64 | 基于 Ubuntu 24.04 构建的 `.deb`，可用 `sudo apt install ./<安装包>.deb` 安装。需要正在运行的 PulseAudio 或 PipeWire-Pulse 会话，且默认输出有 monitor 音源。 |
-| 发送 | macOS 13+ | 选择 Apple Silicon（arm64）或 Intel（x64）的 App ZIP。解压后移到「应用程序」，按系统提示授予屏幕录制或系统音频权限。日常使用请安装已签名并公证的版本。 |
+| 实验功能（仅 RC） | macOS 13+ | 选择 Apple Silicon（arm64）或 Intel（x64）的 App ZIP。解压后移到「应用程序」，按系统提示授予屏幕录制或系统音频权限。RC 仅临时签名、未公证，v2.0.0 正式版不提供受支持的 macOS 安装包。 |
 | 接收 | Android 7.0+ | 安装与设备架构匹配的 APK，大多数真机选 `arm64-v8a`。系统可能要求允许打开 APK 的应用安装未知来源应用。 |
 
 ### 连接播放

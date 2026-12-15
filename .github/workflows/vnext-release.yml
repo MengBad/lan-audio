@@ -94,16 +94,6 @@ jobs:
             arch: x64
             runner: windows-2022
             target: x86_64-pc-windows-msvc
-          - platform: macos
-            arch: arm64
-            swift_arch: arm64
-            runner: macos-15
-            target: aarch64-apple-darwin
-          - platform: macos
-            arch: x64
-            swift_arch: x86_64
-            runner: macos-15-intel
-            target: x86_64-apple-darwin
     defaults:
       run:
         shell: bash
@@ -113,7 +103,6 @@ jobs:
       VERSION: ${{ needs.preflight.outputs.version }}
       PLATFORM: ${{ matrix.platform }}
       ARCH: ${{ matrix.arch }}
-      SWIFT_ARCH: ${{ matrix.swift_arch }}
       RUST_TARGET: ${{ matrix.target }}
       RUSTUP_TOOLCHAIN: stable
       TAURI_CLI: '@tauri-apps/cli@2.10.1'
@@ -136,19 +125,11 @@ jobs:
       - name: Install Linux prerequisites
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
+          sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources \
+            -o Dir::Etc::sourceparts=-
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake pkg-config libwebkit2gtk-4.1-dev libxdo-dev \
             libssl-dev libayatana-appindicator3-dev librsvg2-dev libpulse-dev
-      - name: Build native macOS helper
-        if: runner.os == 'macOS'
-        run: |
-          test "$(uname -m)" = "$SWIFT_ARCH"
-          mkdir -p apps/desktop/src-tauri/binaries
-          xcrun --sdk macosx swiftc -O -parse-as-library \
-            -target "${SWIFT_ARCH}-apple-macosx13.0" \
-            crates/lan_audio_server/src/audio_capture/macos_system_audio.swift \
-            -o "apps/desktop/src-tauri/binaries/lan-audio-macos-capture-$RUST_TARGET"
       - name: Build native sender
         working-directory: apps/desktop
         run: |
@@ -156,7 +137,6 @@ jobs:
           args=(--no-bundle)
           case "$PLATFORM" in
             linux) args=(--bundles deb) ;;
-            macos) args=(--bundles app) ;;
           esac
           npx --yes "$TAURI_CLI" build --ci --config "$RUNNER_TEMP/v2-package/tauri.package.json" \
             --target "$RUST_TARGET" "${args[@]}" -- --locked
@@ -216,64 +196,6 @@ jobs:
             if (Test-Path $pfx) { Remove-Item $pfx -Force }
             if ($cert) { Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)" -Force }
           }
-      - name: Developer ID sign and notarize macOS app and helper
-        if: runner.os == 'macOS'
-        env:
-          P12_BASE64: ${{ secrets.LAN_AUDIO_MACOS_DEVELOPER_ID_P12_BASE64 }}
-          P12_PASSWORD: ${{ secrets.LAN_AUDIO_MACOS_DEVELOPER_ID_P12_PASSWORD }}
-          DEVELOPER_ID: ${{ vars.LAN_AUDIO_MACOS_SIGNING_IDENTITY }}
-          TEAM_ID: ${{ vars.LAN_AUDIO_MACOS_TEAM_ID }}
-          NOTARY_P8_BASE64: ${{ secrets.LAN_AUDIO_MACOS_NOTARY_P8_BASE64 }}
-          NOTARY_KEY_ID: ${{ vars.LAN_AUDIO_MACOS_NOTARY_KEY_ID }}
-          NOTARY_ISSUER: ${{ vars.LAN_AUDIO_MACOS_NOTARY_ISSUER }}
-        run: |
-          set -euo pipefail
-          for name in P12_BASE64 P12_PASSWORD DEVELOPER_ID TEAM_ID NOTARY_P8_BASE64 NOTARY_KEY_ID NOTARY_ISSUER; do
-            [[ -n "${!name}" ]] || { echo "::error::Missing macOS signing configuration: $name"; exit 1; }
-          done
-          [[ "$DEVELOPER_ID" == "Developer ID Application:"* ]]
-          shopt -s nullglob
-          apps=("target/$RUST_TARGET/release/bundle/macos/"*.app)
-          test "${#apps[@]}" -eq 1
-          app="${apps[0]}"
-          helper="$app/Contents/MacOS/lan-audio-macos-capture"
-          main_exe="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$VERSION"
-          test -x "$helper"
-          test "$(lipo -archs "$helper")" = "$SWIFT_ARCH"
-          test "$(lipo -archs "$app/Contents/MacOS/$main_exe")" = "$SWIFT_ARCH"
-
-          umask 077
-          d="$(mktemp -d "$RUNNER_TEMP/lanaudio-sign.XXXXXX")"
-          keychain="$d/signing.keychain-db"
-          trap 'security delete-keychain "$keychain" >/dev/null 2>&1 || true; rm -rf -- "$d"' EXIT
-          keychain_password="$(openssl rand -hex 32)"
-          echo "::add-mask::$keychain_password"
-          printf '%s' "$P12_BASE64" | /usr/bin/base64 -D > "$d/signing.p12"
-          printf '%s' "$NOTARY_P8_BASE64" | /usr/bin/base64 -D > "$d/notary.p8"
-          unset P12_BASE64 NOTARY_P8_BASE64
-          security create-keychain -p "$keychain_password" "$keychain"
-          security unlock-keychain -p "$keychain_password" "$keychain"
-          security import "$d/signing.p12" -k "$keychain" -P "$P12_PASSWORD" -T /usr/bin/codesign
-          rm -f "$d/signing.p12"
-          unset P12_PASSWORD
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" >/dev/null
-          codesign --force --timestamp --options runtime --keychain "$keychain" --sign "$DEVELOPER_ID" "$helper"
-          codesign --force --timestamp --options runtime --keychain "$keychain" --sign "$DEVELOPER_ID" "$app"
-          codesign --verify --deep --strict "$app"
-          for target in "$helper" "$app"; do
-            details="$(codesign -dv --verbose=4 "$target" 2>&1)"
-            grep -Fx "TeamIdentifier=$TEAM_ID" <<< "$details"
-            grep -Fx "Authority=$DEVELOPER_ID" <<< "$details"
-          done
-          ditto -c -k --sequesterRsrc --keepParent "$app" "$d/notarize.zip"
-          xcrun notarytool submit "$d/notarize.zip" --key "$d/notary.p8" --key-id "$NOTARY_KEY_ID" \
-            --issuer "$NOTARY_ISSUER" --wait --timeout 20m --output-format json > "$d/response.json"
-          jq -e '.status == "Accepted"' "$d/response.json" >/dev/null
-          xcrun stapler staple "$app"
-          xcrun stapler validate "$app"
-          spctl --assess --type execute --verbose=2 "$app"
-          ditto -c -k --sequesterRsrc --keepParent "$app" "release-assets/lan-audio-sender-$TAG-macos-$ARCH-app.zip"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: v2-staged-${{ matrix.platform }}-${{ matrix.arch }}
@@ -414,7 +336,7 @@ jobs:
           test "$(git rev-parse "$stage_head:$workflow")" = "$(git rev-parse "$GITHUB_SHA:$workflow")"
           gh run download "$STAGE_RUN" --repo "$GITHUB_REPOSITORY" --pattern 'v2-staged-*' --dir "$RUNNER_TEMP/lan-audio-stage"
 
-      - name: Require the exact seven physically tested signed assets
+      - name: Require the exact five physically tested release assets
         shell: bash
         run: |
           python3 - <<'PY'
@@ -429,8 +351,6 @@ jobs:
           expected = {
               "v2-staged-linux-x64": ("source-linux-x64.sha", {f"lan-audio-sender-{tag}-linux-x64.deb"}),
               "v2-staged-windows-x64": ("source-windows-x64.sha", {f"lan-audio-sender-{tag}-windows-x64-setup.exe"}),
-              "v2-staged-macos-x64": ("source-macos-x64.sha", {f"lan-audio-sender-{tag}-macos-x64-app.zip"}),
-              "v2-staged-macos-arm64": ("source-macos-arm64.sha", {f"lan-audio-sender-{tag}-macos-arm64-app.zip"}),
               "v2-staged-android": ("source-android.sha", {
                   f"lan-audio-android-{abi}-{tag}.apk" for abi in ("armeabi-v7a", "arm64-v8a", "x86_64")
               }),
@@ -445,7 +365,7 @@ jobs:
                   raise SystemExit("Invalid or duplicate evidence manifest hash")
               measured[match[2]] = match[1]
           if set(measured) != set.union(*(names for _, names in expected.values())):
-              raise SystemExit("Evidence must hash all seven release assets and no extras")
+              raise SystemExit("Evidence must hash all five release assets and no extras")
           output.mkdir()
           for directory, (marker, names) in expected.items():
               artifact = staged / directory
@@ -513,7 +433,7 @@ jobs:
           set -euo pipefail
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name v2-release-ready --dir release-ready
           cd release-ready
-          test "$(find . -maxdepth 1 -type f | wc -l)" -eq 8
+          test "$(find . -maxdepth 1 -type f | wc -l)" -eq 6
           sha256sum --strict --check SHA256SUMS.txt
 
           # Make the release a draft until its downloaded assets and tag both verify.
@@ -531,7 +451,7 @@ jobs:
           fi
           check_tag
           notes="$RUNNER_TEMP/lan-audio-release-notes.md"
-          printf '## LAN Audio %s\n\nWindows x64, Linux x64 (Debian package built on Ubuntu 24.04), and macOS 13+ (Intel and Apple Silicon) senders; Android receiver APKs.\n\nReviewed source: `%s`\n\nPhysical acceptance evidence: `%s`\n\nSigned stage run: %s\n\nSee SHA256SUMS.txt for the exact tested downloads.\n' \
+          printf '## LAN Audio %s\n\nWindows x64 and Linux x64 (Debian package built on Ubuntu 24.04) senders; Android receiver APKs. macOS is experimental and excluded from this stable release.\n\nReviewed source: `%s`\n\nPhysical acceptance evidence: `%s`\n\nSigned stage run: %s\n\nSee SHA256SUMS.txt for the exact tested downloads.\n' \
             "$TAG" "$SOURCE" "$EVIDENCE" "$STAGE_RUN" > "$notes"
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --target "$SOURCE" \
             --title "LAN Audio $TAG" --notes-file "$notes" ./*
