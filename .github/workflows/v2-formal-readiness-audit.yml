@@ -1,0 +1,122 @@
+name: LAN Audio v2 formal readiness audit
+
+on:
+  push:
+    branches: [v2/formal-readiness-audit]
+    paths:
+      - '.github/workflows/v2-formal-readiness-audit.yml'
+      - 'scripts/assert_release_gate_v2.ps1'
+      - 'scripts/test_assert_release_gate_v2.ps1'
+      - '.github/workflows/vnext-release.yml'
+      - 'docs/v2_formal_readiness.md'
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: lan-audio-v2-formal-readiness-${{ github.repository }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    if: github.repository == 'MengBad/lan-audio' && github.ref == 'refs/heads/v2/formal-readiness-audit'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - name: Test the four-case physical acceptance contract without real evidence
+        shell: pwsh
+        run: pwsh -NoProfile -File scripts/test_assert_release_gate_v2.ps1
+      - name: Report signing and protected release prerequisites without printing credential values
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SETTINGS_READER: ${{ secrets.LAN_AUDIO_RELEASE_SETTINGS_READ_TOKEN }}
+          WINDOWS_CONFIGURED: ${{ secrets.LAN_AUDIO_WINDOWS_SIGNING_PFX_BASE64 != '' && secrets.LAN_AUDIO_WINDOWS_SIGNING_PFX_PASSWORD != '' && vars.LAN_AUDIO_WINDOWS_SIGNING_THUMBPRINT != '' }}
+          ANDROID_KEY_CONFIGURED: ${{ secrets.LAN_AUDIO_ANDROID_RELEASE_KEYSTORE_BASE64 != '' && secrets.LAN_AUDIO_ANDROID_RELEASE_KEY_PASSWORD != '' && secrets.LAN_AUDIO_ANDROID_RELEASE_STORE_PASSWORD != '' && secrets.LAN_AUDIO_ANDROID_RELEASE_KEY_ALIAS != '' }}
+          ANDROID_PIN_CONFIGURED: ${{ vars.LAN_AUDIO_ANDROID_CERT_SHA256 != '' }}
+        run: |
+          set -euo pipefail
+          unset GH_DEBUG
+          repo="repos/MengBad/lan-audio"
+          env_endpoint="$repo/environments/v2-production"
+          print() { printf '%s: %s\n' "$1" "$2" | tee -a "$GITHUB_STEP_SUMMARY"; }
+          api() {
+            gh api --method GET -H 'X-GitHub-Api-Version: 2026-03-10' "$@" 2>/dev/null
+          }
+          settings_api() {
+            GH_TOKEN="${SETTINGS_READER:-$GH_TOKEN}" api "$@"
+          }
+          check_boolean() {
+            case "$2" in
+              true) print "$1" "configured; validity not verified" ;;
+              false) print "$1" "not configured for this workflow" ;;
+              *) echo 'Unexpected configuration flag' >&2; exit 1 ;;
+            esac
+          }
+          printf '### v2 formal prerequisites (read-only)\n\n' >> "$GITHUB_STEP_SUMMARY"
+          check_boolean "Windows signing inputs" "$WINDOWS_CONFIGURED"
+          check_boolean "Android signing inputs" "$ANDROID_KEY_CONFIGURED"
+          check_boolean "Android signing public certificate fingerprint" "$ANDROID_PIN_CONFIGURED"
+          if [[ -n "$SETTINGS_READER" ]]; then
+            print "Release settings reader" "configured; permission tested below"
+          else
+            print "Release settings reader" "not configured; using the Actions read token"
+          fi
+
+          if runners=$(settings_api "$repo/actions/runners?per_page=1") &&
+             count=$(jq -er '.total_count | select(type == "number" and . >= 0)' <<< "$runners"); then
+            print "Registered self-hosted runners" "$count (does not establish physical device access)"
+          else
+            print "Registered self-hosted runners" "unverified (requires repository Administration read)"
+          fi
+
+          if immutable=$(settings_api "$repo/immutable-releases") &&
+             jq -e '.enabled == true' <<< "$immutable" >/dev/null; then
+            print "Immutable releases" "enabled"
+          else
+            print "Immutable releases" "not verified enabled"
+          fi
+
+          if rulesets=$(settings_api --paginate --slurp "$repo/rulesets?per_page=100"); then
+            matching=$(jq -c '[.[][] | select(.name == "LAN Audio v2 immutable tags" and .target == "tag" and .enforcement == "active")]' <<< "$rulesets")
+            rule_id=$(jq -r 'if length == 1 then .[0].id else empty end' <<< "$matching")
+            if [[ "$rule_id" =~ ^[1-9][0-9]*$ ]] &&
+               detail=$(settings_api "$repo/rulesets/$rule_id") &&
+               jq -e '.bypass_actors == [] and (.conditions.ref_name.include | index("refs/tags/v2.*") != null)
+                 and .conditions.ref_name.exclude == []
+                 and ([.rules[]? | .type] | index("update") != null and index("deletion") != null)' <<< "$detail" >/dev/null; then
+              print "Stable tag ruleset" "verified (no updates, deletion, or bypass)"
+            else
+              print "Stable tag ruleset" "required no-bypass rule not found or not verifiable"
+            fi
+          else
+            print "Stable tag ruleset" "unverified (API not accessible)"
+          fi
+
+          if production=$(api "$env_endpoint"); then
+            if jq -e 'any(.protection_rules[]?; .type == "required_reviewers" and (.reviewers | length) > 0)' <<< "$production" >/dev/null; then
+              print "Production environment reviewers" "required"
+            else
+              print "Production environment reviewers" "not verified required"
+            fi
+            if jq -e '.deployment_branch_policy.custom_branch_policies == true' <<< "$production" >/dev/null &&
+               policies=$(api "$env_endpoint/deployment-branch-policies?per_page=100") &&
+               jq -e '.total_count == 1 and .branch_policies[0].name == "main" and (.branch_policies[0].type // "unknown") == "branch"' <<< "$policies" >/dev/null; then
+              print "Production environment branch restriction" "main only"
+            else
+              print "Production environment branch restriction" "not verified main only"
+            fi
+          else
+            print "Production environment protection" "environment absent or not visible"
+          fi
+
+          if api "$repo/contents/.github/workflows/vnext-release.yml?ref=main" >/dev/null; then
+            print "Signed stage and publish workflow on main" "present (nothing dispatched)"
+          else
+            print "Signed stage and publish workflow on main" "not found or not visible"
+          fi
+          printf '\nThis audit cannot sign assets, supply physical test evidence, change settings, or publish.\n' >> "$GITHUB_STEP_SUMMARY"
