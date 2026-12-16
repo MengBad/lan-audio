@@ -1,0 +1,35 @@
+name: Quick issue reporting contract
+
+on:
+  pull_request:
+    paths:
+      - '.github/ISSUE_TEMPLATE/quick-report.yml'
+      - '.github/workflows/issue-candidate-intake.yml'
+      - '.github/workflows/issue-report-contract.yml'
+      - 'scripts/*issue_candidate_intake.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  report-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - name: Test owner authorized intake without network or credentials
+        run: python3 -m unittest discover -s scripts -p 'test_issue_candidate_intake.py' -v
+      - name: Check public form fields match the prefill contract
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          import re
+          form = pathlib.Path('.github/ISSUE_TEMPLATE/quick-report.yml').read_text()
+          fields = re.findall(r'^    id: ([a-z-]+)$', form, re.M)
+          assert fields == ['receiver-sender', 'app-version', 'os-version', 'error-code', 'details'], fields
+          assert not re.search(r'^labels:', form, re.M), 'Public form must not authorize repair'
+          assert all(label in form for label in ['DISCOVERY', 'CONNECTION', 'AUDIO', 'STARTUP', 'OTHER'])
+          PY
