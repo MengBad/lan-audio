@@ -18,20 +18,26 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: 3.41.6
           cache: true
       - name: Install shared-WiFi-capable emulator tooling
         run: |
+          sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y --no-install-recommends libpulse0
           sudo chown "$USER" /dev/kvm
           sudo chmod u+rw /dev/kvm
           sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK required}}"
           "$sdk_root/cmdline-tools/latest/bin/sdkmanager" "emulator" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "system-images;android-34;google_apis;x86_64"
+          bash scripts/check_mdns_android_wifi.sh --check-runner
       - name: Build actual receiver
         working-directory: apps/android_flutter
         run: flutter build apk --debug --target-platform android-x64

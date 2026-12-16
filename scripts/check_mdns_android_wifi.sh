@@ -1,13 +1,28 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-apk="$(realpath "${1:?usage: check_mdns_android_wifi.sh receiver.apk}")"
 sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK required}}"
 emu="$sdk/emulator/emulator"
 adb="$sdk/platform-tools/adb"
 image='system-images;android-34;google_apis;x86_64'
 bt="$sdk/build-tools/35.0.0"
 jar="$sdk/platforms/android-35/android.jar"
+if [[ ! -x "$emu" ]]; then echo "Android emulator executable missing: $emu" >&2; exit 1; fi
+if ! banner="$("$emu" -version 2>&1)"; then
+    printf '%s\n' "$banner" >&2
+    ldd "$sdk/emulator/qemu/linux-x86_64/qemu-system-x86_64" >&2 || true
+    exit 1
+fi
+printf '%s\n' "$banner"
+version="$(sed -n 's/.*Android emulator version \([0-9][0-9.]*\).*/\1/p' <<< "$banner")"
+if [[ -z "$version" || "$(printf '%s\n' 36.5 "$version" | sort -V | head -n1)" != 36.5 ]]; then
+    echo "Shared Wi-Fi NSD requires Android Emulator >=36.5; found ${version:-unknown}" >&2
+    exit 1
+fi
+[[ -r /dev/kvm && -w /dev/kvm ]] || { echo "KVM not available for current runner" >&2; exit 1; }
+if [[ "${1:-}" == "--check-runner" ]]; then exit 0; fi
+apk="$(realpath "${1:?usage: check_mdns_android_wifi.sh receiver.apk}")"
+trap 'printf "Android Wi-Fi fixture stopped at script line %s (exit %s)\n" "$LINENO" "$?" >&2' ERR
 tmp="$(mktemp -d)"
 rx=emulator-5554
 tx=emulator-5556
@@ -34,12 +49,6 @@ cleanup() {
 trap cleanup EXIT
 export ANDROID_AVD_HOME="$tmp/avd"
 mkdir -p "$ANDROID_AVD_HOME" "$tmp/classes" "$tmp/dex"
-version="$("$emu" -version 2>&1 | sed -n 's/.*Android emulator version \([0-9][0-9.]*\).*/\1/p' | head -n1)"
-if [[ -z "$version" || "$(printf '%s\n' 36.5 "$version" | sort -V | head -n1)" != 36.5 ]]; then
-    echo "Shared Wi-Fi NSD requires Android Emulator >=36.5; found ${version:-unknown}" >&2
-    exit 1
-fi
-test -r /dev/kvm && test -w /dev/kvm
 fixture="$root/scripts/mdns-android"
 javac --release 11 -classpath "$jar" -d "$tmp/classes" "$fixture/Publisher.java"
 "$bt/d8" --min-api 34 --lib "$jar" --output "$tmp/dex" "$tmp"/classes/ci/lanaudio/mdns/*.class
