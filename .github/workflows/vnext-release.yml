@@ -339,55 +339,10 @@ jobs:
       - name: Require the exact five physically tested release assets
         shell: bash
         run: |
-          python3 - <<'PY'
-          import hashlib, os, re, shutil
-          from pathlib import Path
-
-          tmp = Path(os.environ["RUNNER_TEMP"])
-          source = os.environ["SOURCE"]
-          tag = os.environ["TAG"]
-          staged = tmp / "lan-audio-stage"
-          output = Path("release-ready")
-          expected = {
-              "v2-staged-linux-x64": ("source-linux-x64.sha", {f"lan-audio-sender-{tag}-linux-x64.deb"}),
-              "v2-staged-windows-x64": ("source-windows-x64.sha", {f"lan-audio-sender-{tag}-windows-x64-setup.exe"}),
-              "v2-staged-android": ("source-android.sha", {
-                  f"lan-audio-android-{abi}-{tag}.apk" for abi in ("armeabi-v7a", "arm64-v8a", "x86_64")
-              }),
-          }
-          if {p.name for p in staged.iterdir()} != expected.keys():
-              raise SystemExit("Signed stage has an unexpected artifact set")
-          manifest = tmp / "release-evidence/artifacts/release/release-assets.sha256"
-          measured = {}
-          for line in manifest.read_text(encoding="ascii").splitlines():
-              match = re.fullmatch(r"([0-9a-f]{64})  ([A-Za-z0-9_.-]+)", line)
-              if not match or match[2] in measured:
-                  raise SystemExit("Invalid or duplicate evidence manifest hash")
-              measured[match[2]] = match[1]
-          if set(measured) != set.union(*(names for _, names in expected.values())):
-              raise SystemExit("Evidence must hash all five release assets and no extras")
-          output.mkdir()
-          for directory, (marker, names) in expected.items():
-              artifact = staged / directory
-              if not artifact.is_dir() or artifact.is_symlink() or {p.name for p in artifact.iterdir()} != names | {marker}:
-                  raise SystemExit(f"Wrong contents for {directory}")
-              for path in artifact.iterdir():
-                  if not path.is_file() or path.is_symlink():
-                      raise SystemExit(f"Invalid staged member in {directory}")
-              if (artifact / marker).read_text(encoding="ascii").strip() != source:
-                  raise SystemExit(f"Stage source does not match for {directory}")
-              for name in names:
-                  path = artifact / name
-                  if path.stat().st_size <= 0:
-                      raise SystemExit(f"Empty asset: {name}")
-                  with path.open("rb") as stream:
-                      if hashlib.file_digest(stream, "sha256").hexdigest() != measured[name]:
-                          raise SystemExit(f"Physical evidence digest does not match {name}")
-                  shutil.copyfile(path, output / name)
-          (output / "SHA256SUMS.txt").write_text(
-              "".join(f"{value}  {name}\n" for name, value in sorted(measured.items())), encoding="ascii"
-          )
-          PY
+          set -euo pipefail
+          python3 scripts/v2_release_assets.py prepare "$TAG" "$SOURCE" \
+            "$RUNNER_TEMP/lan-audio-stage" \
+            "$RUNNER_TEMP/release-evidence/artifacts/release/release-assets.sha256" release-ready
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: v2-release-ready
@@ -411,6 +366,9 @@ jobs:
       EVIDENCE: ${{ needs.preflight.outputs.evidence }}
       STAGE_RUN: ${{ needs.preflight.outputs.stage_run }}
     steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
       - name: Require immutable releases and active no-bypass tag protection
         shell: bash
         env:
@@ -432,9 +390,7 @@ jobs:
         run: |
           set -euo pipefail
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name v2-release-ready --dir release-ready
-          cd release-ready
-          test "$(find . -maxdepth 1 -type f | wc -l)" -eq 6
-          sha256sum --strict --check SHA256SUMS.txt
+          python3 scripts/v2_release_assets.py verify "$TAG" release-ready
 
           # Make the release a draft until its downloaded assets and tag both verify.
           # Protected tags can't be updated or deleted; never move an existing tag.
@@ -454,14 +410,12 @@ jobs:
           printf '## LAN Audio %s\n\nWindows x64 and Linux x64 (Debian package built on Ubuntu 24.04) senders; Android receiver APKs. macOS is experimental and excluded from this stable release.\n\nReviewed source: `%s`\n\nPhysical acceptance evidence: `%s`\n\nSigned stage run: %s\n\nSee SHA256SUMS.txt for the exact tested downloads.\n' \
             "$TAG" "$SOURCE" "$EVIDENCE" "$STAGE_RUN" > "$notes"
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --target "$SOURCE" \
-            --title "LAN Audio $TAG" --notes-file "$notes" ./*
+            --title "LAN Audio $TAG" --notes-file "$notes" release-ready/*
 
           downloaded="$RUNNER_TEMP/lan-audio-draft"
           mkdir -p "$downloaded"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*' --dir "$downloaded"
-          test "$(find "$downloaded" -maxdepth 1 -type f | wc -l)" -eq 8
-          cmp SHA256SUMS.txt "$downloaded/SHA256SUMS.txt"
-          (cd "$downloaded" && sha256sum --strict --check SHA256SUMS.txt)
+          python3 scripts/v2_release_assets.py verify "$TAG" "$downloaded" --approved release-ready
           check_tag
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
           check_tag
