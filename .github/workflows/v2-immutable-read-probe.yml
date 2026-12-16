@@ -1,0 +1,32 @@
+name: Read-only GitHub v2 release API observation
+
+on:
+  push:
+    branches: [v2/formal-readiness-audit]
+    paths: ['.github/workflows/v2-immutable-read-probe.yml']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  observe:
+    if: github.repository == 'MengBad/lan-audio' && github.ref == 'refs/heads/v2/formal-readiness-audit'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Report public and default Actions permission status (GET only)
+        shell: bash
+        env:
+          AUDIT_ACTIONS_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          endpoint="https://api.github.com/repos/$GITHUB_REPOSITORY"
+          args=(--disable --silent --show-error --connect-timeout 5 --max-time 15
+            -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2026-03-10')
+          anonymous="$(curl "${args[@]}" -H 'Authorization:' -o /dev/null -w '%{http_code}' "$endpoint/immutable-releases")"
+          actions="$(curl "${args[@]}" -H "Authorization: Bearer $AUDIT_ACTIONS_TOKEN" -o /dev/null -w '%{http_code}' "$endpoint/immutable-releases")"
+          printf 'Immutable releases / no credentials: HTTP %s\nImmutable releases / default Actions token: HTTP %s\n' "$anonymous" "$actions"
+          curl "${args[@]}" --fail -H "Authorization: Bearer $AUDIT_ACTIONS_TOKEN" \
+            "$endpoint/environments/v2-production/deployment-branch-policies" |
+            jq '{total_count, branch_policies: [.branch_policies[] | {name, type}]}'
