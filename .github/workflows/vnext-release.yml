@@ -163,8 +163,23 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           Push-Location apps/desktop
           try {
-            & npx --yes $env:TAURI_CLI bundle --ci --config "$env:RUNNER_TEMP/v2-package/tauri.package.json" --target $env:RUST_TARGET --bundles nsis
-          } finally { Pop-Location }
+            # Retry a transient download failure without changing the official Tauri dependency or checks.
+            $PSNativeCommandUseErrorActionPreference = $false
+            $bundleExit = 1
+            for ($attempt = 1; $attempt -le 3; $attempt++) {
+              & npx --yes $env:TAURI_CLI bundle --ci --config "$env:RUNNER_TEMP/v2-package/tauri.package.json" --target $env:RUST_TARGET --bundles nsis
+              $bundleExit = $LASTEXITCODE
+              if ($bundleExit -eq 0) { break }
+              if ($attempt -lt 3) {
+                Write-Warning "Tauri NSIS bundle attempt $attempt failed (exit $bundleExit); retrying the same bundler"
+                Start-Sleep -Seconds (15 * $attempt)
+              }
+            }
+            if ($bundleExit -ne 0) { throw "Tauri NSIS bundling failed after three attempts (exit $bundleExit)" }
+          } finally {
+            $PSNativeCommandUseErrorActionPreference = $true
+            Pop-Location
+          }
           $packages = @(Get-ChildItem "target/$env:RUST_TARGET/release/bundle/nsis/*.exe")
           if ($packages.Count -ne 1 -or $packages[0].Length -le 0) { throw 'Expected one nonempty Windows installer' }
           if ((Get-AuthenticodeSignature -LiteralPath $packages[0].FullName).Status -ne 'NotSigned') {
@@ -289,20 +304,37 @@ jobs:
             "$STORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" >> android/local.properties
           unset P12_BASE64 KEY_PASSWORD STORE_PASSWORD KEY_ALIAS
           flutter build apk --release --split-per-abi --build-name "$VERSION" --build-number "$number"
-          apksigner="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
-          test -x "$apksigner"
-          aapt="$(dirname "$apksigner")/aapt"
-          test -x "$aapt"
+          # Use the same SDK tools that verified the public v1.23 Android signing fingerprint.
+          tools="$ANDROID_HOME/build-tools/35.0.1"
+          if [[ ! -x "$tools/apksigner" || ! -x "$tools/aapt" ]]; then
+            sdkmanager --install 'build-tools;35.0.1'
+          fi
+          [[ -x "$tools/apksigner" && -x "$tools/aapt" ]] || {
+            echo "::error::Android SDK Build Tools 35.0.1 is missing apksigner or aapt"
+            exit 1
+          }
           for abi in armeabi-v7a arm64-v8a x86_64; do
             apk="build/app/outputs/flutter-apk/app-$abi-release.apk"
-            test -f "$apk"
-            signer="$("$apksigner" verify --verbose --print-certs "$apk")"
-            grep -Fx "Signer #1 certificate SHA-256 digest: $EXPECTED_CERT" <<< "$signer"
-            if grep -Eq '^Signer #[2-9][0-9]* certificate SHA-256 digest:' <<< "$signer"; then
-              echo "::error::Unexpected additional APK signer"
+            [[ -s "$apk" ]] || { echo "::error::Missing release APK for $abi"; exit 1; }
+            if ! report="$("$tools/apksigner" verify --verbose --print-certs "$apk")"; then
+              echo "::error::APK signature verification failed for $abi"
               exit 1
             fi
-            bash ../../scripts/check_android_split_apk.sh "$aapt" "$apk" "$abi" "$VERSION" "$number"
+            mapfile -t signers < <(grep -E '^Signer #[0-9]+ certificate SHA-256 digest:' <<< "$report")
+            if (( ${#signers[@]} != 1 )); then
+              echo "::error::Expected exactly one APK signer for $abi"
+              exit 1
+            fi
+            fingerprint="$(sed -nE 's/^Signer #1 certificate SHA-256 digest: ([[:xdigit:]:]+)[[:space:]]*$/\1/p' <<< "$report" | tr -d ':' | tr 'A-F' 'a-f')"
+            [[ "$fingerprint" == "$EXPECTED_CERT" ]] || {
+              echo "::error::The APK signer for $abi does not match the pinned v1.23 fingerprint"
+              exit 1
+            }
+            echo "Verified the v1.23 APK signer for $abi"
+            if ! bash ../../scripts/check_android_split_apk.sh "$tools/aapt" "$apk" "$abi" "$VERSION" "$number"; then
+              echo "::error::Release APK metadata verification failed for $abi"
+              exit 1
+            fi
             cp "$apk" "../../release-assets/lan-audio-android-$abi-$TAG.apk"
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
