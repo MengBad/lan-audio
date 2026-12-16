@@ -4,7 +4,7 @@ set -euo pipefail
 server=$(realpath "${1:?expected desktop_headless binary}")
 scenario="${2:-normal}"
 case "$scenario" in normal|late) ;; *) echo "Invalid scenario: $scenario" >&2; exit 2;; esac
-tx=lan-audio-tx-$
+tx=lan-audio-tx-$$
 rx=lan-audio-rx-$$
 pid=
 change_pid=
@@ -22,7 +22,7 @@ ip link add "lst$$" type veth peer name "lsr$$"
 ip link set "lst$$" netns "$tx"
 ip link set "lsr$$" netns "$rx"
 for ns in "$tx" "$rx"; do ip -n "$ns" link set lo up; done
-add_sender_address() { ip -n "$tx" addr add 192.0.2.10/24 dev "lst$"; }
+add_sender_address() { ip -n "$tx" addr add 192.0.2.10/24 dev "lst$$"; }
 if [[ "$scenario" == normal ]]; then add_sender_address; fi
 ip -n "$rx" addr add 192.0.2.20/24 dev "lsr$$"
 ip -n "$tx" link set "lst$$" up
