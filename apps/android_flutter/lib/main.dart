@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'audio/audio_track_output.dart';
 import 'audio/background_playback_service.dart';
 import 'audio/jitter_buffer.dart';
+import 'discovery/auto_connect.dart';
 import 'audio/las_packet.dart';
 import 'connect_history.dart';
 import 'services/mic_capture_service.dart';
@@ -388,6 +389,11 @@ class _MainShellState extends State<MainShell> {
   List<ConnectHistoryEntry> _connectHistory = const <ConnectHistoryEntry>[];
   bool _autoConnectEnabled = true;
   bool _autoConnectTriggered = false;
+  bool _autoConnectPreferenceLoaded = false;
+  bool _connectHistoryLoaded = false;
+  Timer? _autoConnectTimer;
+  int _nsdGeneration = 0;
+  bool _nsdPollInProgress = false;
   bool _isBluetoothOutput = false;
   int? _customBufferMs;
   bool _audioFocusExclusive = false;
@@ -404,7 +410,6 @@ class _MainShellState extends State<MainShell> {
     _lang = sysLang.startsWith('zh') ? AppLang.zh : AppLang.en;
     debugPrint('ui_build $kUiBuildTag');
     _platformChannel.setMethodCallHandler(_handlePlatformCall);
-    _acquireMulticastLock();
     _loadConnectHistory();
     _loadAutoConnectPreference();
     _startDiscovery();
@@ -776,23 +781,48 @@ class _MainShellState extends State<MainShell> {
     _selectedServerId = _servers.keys.first;
   }
 
-  /// Auto-connect to the most recently used server if it appears in the
-  /// discovery list, the user is not already connected, and the preference
-  /// is enabled. Fires once per app launch after a 2-second delay.
+  String? _autoConnectCandidate() {
+    if (!_autoConnectPreferenceLoaded ||
+        !_connectHistoryLoaded ||
+        !_autoConnectEnabled ||
+        _autoConnectTriggered ||
+        _wsConnected ||
+        _isConnecting ||
+        _connectMode != ConnectMode.discovered) {
+      return null;
+    }
+    return chooseAutoConnectId(
+      _servers.values
+          .where((server) =>
+              DateTime.now().difference(server.lastSeen) <
+              const Duration(seconds: 10))
+          .map((server) => DiscoveryCandidate(
+                id: server.serverId,
+                host: server.host,
+                source: server.source,
+              )),
+      recentHost: _mostRecentHost(),
+    );
+  }
+
   void _maybeAutoConnect() {
-    if (!_autoConnectEnabled || _autoConnectTriggered || _wsConnected || _isConnecting) {
+    final candidate = _autoConnectCandidate();
+    if (candidate == null) {
+      _autoConnectTimer?.cancel();
+      _autoConnectTimer = null;
       return;
     }
-    final recentHost = _mostRecentHost();
-    if (recentHost == null) return;
-    // Check if the recent host is in the discovered servers.
-    final match = _servers.values.where((s) => s.host == recentHost).toList();
-    if (match.isEmpty) return;
-    _autoConnectTriggered = true;
-    Future.delayed(const Duration(seconds: 2), () {
-      if (!mounted || _wsConnected || _isConnecting) return;
-      _selectedServerId = match.first.serverId;
-      _connectSelected();
+    if (_autoConnectTimer?.isActive ?? false) return;
+    _autoConnectTimer = Timer(const Duration(seconds: 2), () {
+      _autoConnectTimer = null;
+      if (!mounted) return;
+      if (_autoConnectCandidate() != candidate) {
+        _maybeAutoConnect();
+        return;
+      }
+      _autoConnectTriggered = true;
+      setState(() => _selectedServerId = candidate);
+      unawaited(_connectSelected());
     });
   }
 
@@ -808,6 +838,11 @@ class _MainShellState extends State<MainShell> {
       }
     } catch (_) {
       // Platform support is optional; default to enabled.
+    } finally {
+      if (mounted) {
+        _autoConnectPreferenceLoaded = true;
+        _maybeAutoConnect();
+      }
     }
   }
 
@@ -815,6 +850,7 @@ class _MainShellState extends State<MainShell> {
     setState(() {
       _autoConnectEnabled = enabled;
     });
+    _maybeAutoConnect();
     try {
       await _platformChannel.invokeMethod('setAutoConnectEnabled', {
         'enabled': enabled,
@@ -907,6 +943,7 @@ class _MainShellState extends State<MainShell> {
   }
 
   Future<void> _startNsdDiscovery() async {
+    final generation = ++_nsdGeneration;
     _nsdPollTimer?.cancel();
     _discoveryTimeoutTimer?.cancel();
     setState(() {
@@ -915,10 +952,13 @@ class _MainShellState extends State<MainShell> {
       _status = tr('正在发现附近设备...', 'Discovering nearby devices...');
     });
     try {
+      await _acquireMulticastLock();
+      if (!mounted || generation != _nsdGeneration) return;
       await _platformChannel.invokeMethod('startNsdDiscovery');
+      if (!mounted || generation != _nsdGeneration) return;
       _nsdPollTimer = Timer.periodic(
         const Duration(seconds: 1),
-        (_) => _pollNsdServices(),
+        (_) => _pollNsdServices(generation),
       );
       _discoveryTimeoutTimer = Timer(const Duration(seconds: 10), () {
         if (!mounted || _servers.isNotEmpty || _wsConnected) {
@@ -930,9 +970,9 @@ class _MainShellState extends State<MainShell> {
           _status = tr('未发现设备，请手动输入', 'No devices found. Enter host manually.');
         });
       });
-      await _pollNsdServices();
+      await _pollNsdServices(generation);
     } catch (_) {
-      if (mounted) {
+      if (mounted && generation == _nsdGeneration) {
         setState(() {
           _nsdDiscoveryRunning = false;
           _discoveryTimedOut = true;
@@ -941,49 +981,74 @@ class _MainShellState extends State<MainShell> {
     }
   }
 
-  Future<void> _pollNsdServices() async {
+  Future<void> _pollNsdServices(int generation) async {
+    if (_nsdPollInProgress) return;
+    _nsdPollInProgress = true;
     try {
       final services = await _platformChannel
               .invokeMethod<List<dynamic>>('getNsdDiscoveredServices') ??
           const <dynamic>[];
-      if (services.isEmpty) {
-        return;
-      }
-      var changed = false;
+      if (!mounted || generation != _nsdGeneration) return;
+      final current = <String, DiscoveryServer>{};
       for (final raw in services) {
-        if (raw is! Map) {
-          continue;
-        }
-        final parsed = await _parseNsdService(raw);
-        if (parsed == null) {
-          continue;
-        }
-        if (_upsertDiscoveryServer(parsed)) {
-          changed = true;
+        if (raw is! Map) continue;
+        final server = _parseNsdService(raw);
+        if (server != null) current[server.serverId] = server;
+      }
+      final removed = _servers.entries.any(
+        (entry) => entry.value.source == 'mdns' && !current.containsKey(entry.key),
+      );
+      var changed = removed || (current.isNotEmpty && _nsdDiscoveryRunning);
+      _servers.removeWhere(
+        (id, server) => server.source == 'mdns' && !current.containsKey(id),
+      );
+      for (final server in current.values) {
+        final previous = _servers[server.serverId];
+        if (previous == null ||
+            previous.serverName != server.serverName ||
+            previous.udpPort != server.udpPort) {
+          changed = _upsertDiscoveryServer(server) || changed;
+        } else {
+          _servers[server.serverId] = server;
         }
       }
-      if (changed && mounted) {
+      if (changed) {
         setState(() {
-          _nsdDiscoveryRunning = false;
-          _discoveryTimedOut = false;
-          _status = tr('已发现附近设备', 'Nearby device discovered');
+          if (current.isNotEmpty) {
+            _nsdDiscoveryRunning = false;
+            _discoveryTimedOut = false;
+            if (!_wsConnected && !_isConnecting) {
+              _status = tr('已发现附近设备', 'Nearby device discovered');
+            }
+          }
+          if (!_servers.containsKey(_selectedServerId)) _selectedServerId = null;
           _maybeSelectRecentOrFirst();
         });
-        _maybeAutoConnect();
       }
-    } catch (_) {}
+      _maybeAutoConnect();
+    } catch (_) {
+      // Preserve cached entries when a read fails; an empty successful read is
+      // the signal that no advertised mDNS endpoints remain.
+    } finally {
+      _nsdPollInProgress = false;
+    }
   }
 
-  Future<DiscoveryServer?> _parseNsdService(Map raw) async {
+  DiscoveryServer? _parseNsdService(Map raw) {
     final host = (raw['host'] as String?)?.trim() ?? '';
     final serverId = (raw['serverId'] as String?)?.trim();
     final serverName = (raw['serverName'] as String?)?.trim();
     final wsPort = (raw['wsPort'] as num?)?.toInt() ?? 39991;
     final udpPort = (raw['udpPort'] as num?)?.toInt() ?? 39992;
-    if (host.isEmpty || serverId == null || serverId.isEmpty) {
+    if (host.isEmpty ||
+        serverId == null ||
+        serverId.isEmpty ||
+        wsPort < 1 ||
+        wsPort > 65535 ||
+        udpPort < 1 ||
+        udpPort > 65535) {
       return null;
     }
-    final latency = await _measureTcpLatencyMs(host, wsPort);
     return DiscoveryServer(
       serverId: serverId,
       serverName: serverName?.isNotEmpty == true
@@ -993,7 +1058,6 @@ class _MainShellState extends State<MainShell> {
       wsPort: wsPort,
       udpPort: udpPort,
       lastSeen: DateTime.now(),
-      latencyMs: latency,
       source: 'mdns',
     );
   }
@@ -1044,7 +1108,14 @@ class _MainShellState extends State<MainShell> {
       setState(() {
         _connectHistory = ConnectHistoryStore.decode(raw);
       });
-    } catch (_) {}
+    } catch (_) {
+      // Discovery remains usable if history cannot be read.
+    } finally {
+      if (mounted) {
+        _connectHistoryLoaded = true;
+        _maybeAutoConnect();
+      }
+    }
   }
 
   Future<void> _persistConnectHistory() async {
@@ -1096,6 +1167,8 @@ class _MainShellState extends State<MainShell> {
     _discoverySocket?.close();
     _platformChannel.invokeMethod('stopNsdDiscovery').catchError((_) {});
     _releaseMulticastLock();
+    _autoConnectTimer?.cancel();
+    _nsdGeneration++;
     _manualHostController.dispose();
     super.dispose();
   }
@@ -1152,7 +1225,7 @@ class _MainShellState extends State<MainShell> {
   }
 
   Future<void> _probeSubnetForServers() async {
-    if (_probeRunning) {
+    if (!mounted || _probeRunning) {
       return;
     }
     final now = DateTime.now();
@@ -1160,7 +1233,7 @@ class _MainShellState extends State<MainShell> {
       return;
     }
     _lastProbeAt = now;
-    _probeRunning = true;
+    setState(() => _probeRunning = true);
     try {
       final interfaces = await NetworkInterface.list(
         type: InternetAddressType.IPv4,
@@ -1251,7 +1324,11 @@ class _MainShellState extends State<MainShell> {
         });
       }
     } finally {
-      _probeRunning = false;
+      if (mounted) {
+        setState(() => _probeRunning = false);
+      } else {
+        _probeRunning = false;
+      }
     }
   }
 
@@ -1277,6 +1354,9 @@ class _MainShellState extends State<MainShell> {
   }
 
   Future<void> _connectSelected() async {
+    _autoConnectTimer?.cancel();
+    _autoConnectTimer = null;
+    _autoConnectTriggered = true;
     final id = _selectedServerId;
     if (id == null || !_servers.containsKey(id)) {
       setState(() {
@@ -1299,6 +1379,9 @@ class _MainShellState extends State<MainShell> {
   }
 
   Future<void> _connectManual() async {
+    _autoConnectTimer?.cancel();
+    _autoConnectTimer = null;
+    _autoConnectTriggered = true;
     final host = _manualHostController.text.trim();
     if (host.isEmpty) {
       setState(() {
@@ -1315,6 +1398,9 @@ class _MainShellState extends State<MainShell> {
   }
 
   Future<void> _connectUsb() async {
+    _autoConnectTimer?.cancel();
+    _autoConnectTimer = null;
+    _autoConnectTriggered = true;
     await _connectToHost(
       host: '127.0.0.1',
       wsPort: 39991,
@@ -2096,10 +2182,14 @@ class _MainShellState extends State<MainShell> {
                           wsPort: s.wsPort,
                           udpPort: s.udpPort,
                           latencyMs: s.latencyMs,
+                          discoverySource: s.source,
                         ))
                     .toList(),
                 selectedServerId: _selectedServerId,
                 onServerSelected: (id) {
+                  _autoConnectTimer?.cancel();
+                  _autoConnectTimer = null;
+                  _autoConnectTriggered = true;
                   setState(() {
                     _selectedServerId = id;
                   });

@@ -182,8 +182,10 @@ impl LanAudioService {
             let rx = self.shutdown_tx.subscribe();
             let mdns_rx = self.shutdown_tx.subscribe();
             let mdns_cfg = MdnsServiceConfig {
+                server_id: discovery_cfg.server_id,
                 server_name: self.cfg.server_name.clone(),
-                ws_port: self.cfg.ws_bind.port(),
+                ws_bind: self.cfg.ws_bind,
+                udp_port: self.cfg.udp_bind.port(),
                 version: env!("CARGO_PKG_VERSION").to_string(),
                 mode: audio_mode_txt(self.current_audio_mode()).to_string(),
             };

@@ -73,6 +73,10 @@ class MainActivity : FlutterActivity() {
     @Volatile private var pendingPowerGuideRequest: Boolean = false
     private var nsdManager: NsdManager? = null
     private var nsdDiscoveryListener: NsdManager.DiscoveryListener? = null
+    private val nsdUi = android.os.Handler(android.os.Looper.getMainLooper())
+    private val nsdPending = linkedMapOf<String, NsdServiceInfo>()
+    private val nsdPresent = mutableSetOf<String>()
+    private var nsdResolving = false
     private val nsdServices = ConcurrentHashMap<String, Map<String, Any>>()
     private var pendingMicPermissionResult: MethodChannel.Result? = null
     @Volatile private var micCaptureService: MicCaptureService? = null
@@ -380,16 +384,25 @@ class MainActivity : FlutterActivity() {
             }
 
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
-                if (!serviceInfo.serviceType.contains(NSD_SERVICE_TYPE)) {
-                    return
+                if (!serviceInfo.serviceType.trimEnd('.').removeSuffix(".local")
+                    .equals(NSD_SERVICE_TYPE, ignoreCase = true)) return
+                nsdUi.post {
+                    if (nsdDiscoveryListener !== this) return@post
+                    val key = serviceInfo.serviceName
+                    if (nsdPresent.add(key)) nsdPending[key] = serviceInfo
+                    resolveNextNsdService()
                 }
-                resolveNsdService(serviceInfo)
             }
 
             override fun onServiceLost(serviceInfo: NsdServiceInfo) {
-                val key = serviceInfo.serviceName
-                nsdServices.remove(key)
-                Log.i(logTag, "NSD service lost ${serviceInfo.serviceName}")
+                nsdUi.post {
+                    if (nsdDiscoveryListener !== this) return@post
+                    val key = serviceInfo.serviceName
+                    nsdPresent.remove(key)
+                    nsdPending.remove(key)
+                    nsdServices.remove(key)
+                    Log.i(logTag, "NSD service lost $key")
+                }
             }
 
             override fun onDiscoveryStopped(serviceType: String) {
@@ -398,7 +411,7 @@ class MainActivity : FlutterActivity() {
 
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
                 Log.w(logTag, "NSD start failed type=$serviceType error=$errorCode")
-                stopNsdDiscovery()
+                nsdUi.post { if (nsdDiscoveryListener === this) stopNsdDiscovery() }
             }
 
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
@@ -413,6 +426,9 @@ class MainActivity : FlutterActivity() {
         val manager = nsdManager
         val listener = nsdDiscoveryListener
         nsdDiscoveryListener = null
+        nsdPending.clear()
+        nsdPresent.clear()
+        nsdServices.clear()
         if (manager != null && listener != null) {
             try {
                 manager.stopServiceDiscovery(listener)
@@ -422,40 +438,66 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun resolveNsdService(serviceInfo: NsdServiceInfo) {
+    @Suppress("DEPRECATION")
+    private fun resolveNextNsdService() {
+        if (nsdResolving) return
         val manager = nsdManager ?: return
-        manager.resolveService(serviceInfo, object : NsdManager.ResolveListener {
-            override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {
-                Log.w(logTag, "NSD resolve failed name=${info.serviceName} error=$errorCode")
-            }
+        val discovery = nsdDiscoveryListener ?: return
+        val entry = nsdPending.entries.firstOrNull() ?: return
+        val name = entry.key
+        val service = entry.value
+        nsdPending.remove(name)
+        nsdResolving = true
 
-            override fun onServiceResolved(resolved: NsdServiceInfo) {
-                val host = resolved.host ?: return
-                val ipv4 = ipv4Address(host) ?: return
-                val port = resolved.port.takeIf { it > 0 } ?: 39991
-                val version = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                    resolved.attributes["version"]?.toString(Charsets.UTF_8) ?: ""
-                } else {
-                    ""
+        fun complete(resolved: NsdServiceInfo?) {
+            nsdUi.post {
+                try {
+                    if (nsdDiscoveryListener === discovery && name in nsdPresent &&
+                        name !in nsdPending && resolved != null
+                    ) {
+                        val addresses = if (Build.VERSION.SDK_INT >= 34) {
+                            resolved.hostAddresses
+                        } else {
+                            listOfNotNull(resolved.host)
+                        }
+                        val host = addresses.firstNotNullOfOrNull { ipv4Address(it)?.hostAddress }
+                        val port = resolved.port
+                        if (!host.isNullOrBlank() && port in 1..65535) {
+                            val udpPort = resolved.attributes["udp_port"]?.toString(Charsets.UTF_8)
+                                ?.toIntOrNull()?.takeIf { it in 1..65535 } ?: 39992
+                            nsdServices[name] = mapOf(
+                                "serverId" to "mdns-$host:$port",
+                                "serverName" to resolved.serviceName,
+                                "host" to host,
+                                "wsPort" to port,
+                                "udpPort" to udpPort,
+                                "version" to (resolved.attributes["version"]?.toString(Charsets.UTF_8) ?: ""),
+                                "mode" to (resolved.attributes["mode"]?.toString(Charsets.UTF_8) ?: ""),
+                            )
+                        }
+                    } else if (nsdDiscoveryListener === discovery && name !in nsdPending) {
+                        nsdPresent.remove(name)
+                    }
+                } finally {
+                    nsdResolving = false
+                    resolveNextNsdService()
                 }
-                val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                    resolved.attributes["mode"]?.toString(Charsets.UTF_8) ?: ""
-                } else {
-                    ""
-                }
-                val key = "${ipv4.hostAddress}:$port"
-                nsdServices[key] = mapOf(
-                    "serverId" to "mdns-$key",
-                    "serverName" to resolved.serviceName,
-                    "host" to (ipv4.hostAddress ?: ""),
-                    "wsPort" to port,
-                    "udpPort" to 39992,
-                    "version" to version,
-                    "mode" to mode,
-                )
-                Log.i(logTag, "NSD service resolved ${resolved.serviceName} ${ipv4.hostAddress}:$port")
             }
-        })
+        }
+
+        try {
+            manager.resolveService(service, object : NsdManager.ResolveListener {
+                override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {
+                    Log.w(logTag, "NSD resolve failed name=${info.serviceName} error=$errorCode")
+                    complete(null)
+                }
+
+                override fun onServiceResolved(resolved: NsdServiceInfo) = complete(resolved)
+            })
+        } catch (error: RuntimeException) {
+            Log.w(logTag, "NSD resolve could not start name=$name", error)
+            complete(null)
+        }
     }
 
     private fun ipv4Address(address: InetAddress): Inet4Address? =
