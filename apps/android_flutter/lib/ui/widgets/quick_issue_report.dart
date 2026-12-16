@@ -25,11 +25,14 @@ class QuickIssueReportTile extends StatelessWidget {
   };
 
   Future<void> _openReport(BuildContext context) async {
+    var reportedAppVersion = appVersion;
     var osVersion = 'Android';
     try {
-      osVersion =
-          await _platform.invokeMethod<String>('getIssueReportOsVersion') ??
-          'Android';
+      final metadata = await _platform.invokeMapMethod<String, String>(
+        'getIssueReportMetadata',
+      );
+      reportedAppVersion = metadata?['appVersion'] ?? appVersion;
+      osVersion = metadata?['osVersion'] ?? 'Android';
     } on PlatformException {
       // No OS metadata is needed to open a report.
     } on MissingPluginException {
@@ -37,14 +40,13 @@ class QuickIssueReportTile extends StatelessWidget {
     }
     if (!context.mounted) return;
     var code = QuickIssueCode.discovery;
-    final uri = await showDialog<Uri>(
+    final selected = await showDialog<QuickIssueCode>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, update) {
           final report = QuickIssueReport(
-            appVersion: appVersion,
+            appVersion: reportedAppVersion,
             osVersion: osVersion,
-            code: code,
           );
           return AlertDialog(
             title: Text(_tr('预览问题反馈', 'Preview bug report')),
@@ -102,7 +104,7 @@ class QuickIssueReportTile extends StatelessWidget {
               ),
               TextButton(
                 key: const Key('issue_preview_continue'),
-                onPressed: () => Navigator.pop(dialogContext, report.uri),
+                onPressed: () => Navigator.pop(dialogContext, code),
                 child: Text(_tr('在 GitHub 打开', 'Open in GitHub')),
               ),
             ],
@@ -110,12 +112,12 @@ class QuickIssueReportTile extends StatelessWidget {
         },
       ),
     );
-    if (uri == null || !context.mounted) return;
+    if (selected == null || !context.mounted) return;
     var opened = false;
     try {
       opened =
           await _platform.invokeMethod<bool>('openIssueReportDraft', {
-            'url': uri.toString(),
+            'category': selected.id,
           }) ??
           false;
     } on PlatformException {

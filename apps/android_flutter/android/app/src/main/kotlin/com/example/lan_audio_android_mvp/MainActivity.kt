@@ -234,24 +234,17 @@ class MainActivity : FlutterActivity() {
                                 }
                             }
                         }
-                        "getIssueReportOsVersion" -> {
-                            val version = Build.VERSION.RELEASE
-                                .takeIf { Regex("[0-9]{1,3}(\\.[0-9]{1,3}){0,2}").matches(it) }
-                            result.success(version?.let { "Android $it (API ${Build.VERSION.SDK_INT})" }
-                                ?: "Android API ${Build.VERSION.SDK_INT}")
+                        "getIssueReportMetadata" -> {
+                            result.success(issueReportMetadata().toMap())
                         }
                         "openIssueReportDraft" -> {
-                            val uri = call.argument<String>("url")?.let(Uri::parse)
-                            val allowed = uri != null &&
-                                uri.scheme == "https" &&
-                                uri.encodedAuthority == "github.com" &&
-                                uri.encodedPath == "/MengBad/lan-audio/issues/new" &&
-                                uri.fragment == null
-                            if (!allowed || uri == null) {
+                            val category = call.argument<String>("category")
+                            val draft = QuickIssueReportContract.draftUrl(category, issueReportMetadata())
+                            if (draft == null) {
                                 result.success(false)
                             } else {
                                 try {
-                                    startActivity(Intent(Intent.ACTION_VIEW, uri))
+                                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(draft)))
                                     result.success(true)
                                 } catch (_: android.content.ActivityNotFoundException) {
                                     result.success(false)
@@ -495,6 +488,9 @@ class MainActivity : FlutterActivity() {
             pendingPowerGuideRequest = true
         }
     }
+
+    private fun issueReportMetadata(): QuickIssueReportContract.Metadata =
+        QuickIssueReportContract.metadata(currentVersionName(), Build.VERSION.RELEASE, Build.VERSION.SDK_INT)
 
     private fun currentVersionName(): String {
         return try {
