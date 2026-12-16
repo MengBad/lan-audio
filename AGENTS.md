@@ -135,7 +135,7 @@ Release 说明必须包含：
   + Windows 桌面版本（Cargo / Tauri）
   + Android 版本（pubspec + local.properties + `kAppVersion`）
   + 文档中的当前版本信息
-* Android `versionCode` 采用 `2000 + major * 1000 + minor * 10 + patch`（patch 缺省按 `0` 处理）
+* Android `versionCode` 由 `scripts/android_version_code.py` 从 `VERSION` 计算：保留旧 v1 构建算法和 v2.0.0 的 4000；v2.0.1 起单调递增，首个版本为 8001（详见 `docs/RELEASE_POLICY.md`）。
 * 服务端 mDNS `version` 字段必须由 `env!("CARGO_PKG_VERSION")` 派生，禁止硬编码
 
 ## 禁止事项

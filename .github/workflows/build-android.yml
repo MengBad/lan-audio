@@ -68,9 +68,7 @@ jobs:
       - name: Prepare Android local.properties
         run: |
           SHORT_VERSION="$(cat ../../VERSION)"
-          IFS='.' read -r MAJOR MINOR PATCH <<< "$SHORT_VERSION"
-          PATCH="${PATCH:-0}"
-          VERSION_CODE=$((2000 + MAJOR * 1000 + MINOR * 10 + PATCH))
+          VERSION_CODE="$(python3 ../../scripts/android_version_code.py "$SHORT_VERSION")"
           printf 'sdk.dir=%s\nflutter.sdk=%s\nflutter.buildMode=debug\nflutter.versionName=%s\nflutter.versionCode=%s\n' \
             "$ANDROID_HOME" "$FLUTTER_ROOT" "$SHORT_VERSION" "$VERSION_CODE" > android/local.properties
 
@@ -115,9 +113,8 @@ jobs:
           LAN_AUDIO_ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.LAN_AUDIO_ANDROID_RELEASE_KEY_PASSWORD }}
         run: |
           SHORT_VERSION="$(cat ../../VERSION)"
-          IFS='.' read -r MAJOR MINOR PATCH <<< "$SHORT_VERSION"
-          PATCH="${PATCH:-0}"
-          VERSION_CODE=$((2000 + MAJOR * 1000 + MINOR * 10 + PATCH))
+          MAJOR="${SHORT_VERSION%%.*}"
+          VERSION_CODE="$(python3 ../../scripts/android_version_code.py "$SHORT_VERSION")"
           printf 'sdk.dir=%s\nflutter.sdk=%s\nflutter.buildMode=release\nflutter.versionName=%s\nflutter.versionCode=%s\n' \
             "$ANDROID_HOME" "$FLUTTER_ROOT" "$SHORT_VERSION" "$VERSION_CODE" > android/local.properties
           test -n "$LAN_AUDIO_ANDROID_RELEASE_KEYSTORE_BASE64"
@@ -208,3 +205,49 @@ jobs:
           name: v2-emulator-playback-logs
           path: artifacts/emulator-test/
           if-no-files-found: ignore
+
+  release-candidate-upgrade:
+    name: Verify signed Android upgrade candidate
+    needs: android-apk
+    if: >-
+      github.repository == 'MengBad/lan-audio' &&
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.pull_request.head.ref, 'v2/package/')
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: android-release-apks
+          path: ${{ runner.temp }}/signed-upgrade
+      - name: Install emulator prerequisites
+        run: |
+          set -euo pipefail
+          sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y --no-install-recommends libpulse0
+          sudo chown "$USER" /dev/kvm
+          sudo chmod u+rw /dev/kvm
+          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK required}}"
+          "$sdk/cmdline-tools/latest/bin/sdkmanager" 'build-tools;35.0.1'
+      - name: Run exact APK upgrades on a disposable emulator
+        uses: ReactiveCircus/android-emulator-runner@1dcd0090116d15e7c562f8db72807de5e036a4ed # v2.34.0
+        env:
+          CANDIDATE_DIR: ${{ runner.temp }}/signed-upgrade
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-port: 5554
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim
+          script: >-
+            bash scripts/test_android_release_upgrade.sh
+            "$CANDIDATE_DIR/app-x86_64-release.apk"
+            "$(python3 scripts/android_version_code.py "$(cat VERSION)")" emulator-5554
