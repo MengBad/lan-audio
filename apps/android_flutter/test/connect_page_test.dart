@@ -16,6 +16,7 @@ const _server = MoreServerData(
 Future<void> _show(
   WidgetTester tester, {
   List<MoreServerData> servers = const [],
+  int mode = 0,
   bool lookupRunning = false,
   bool timedOut = false,
   bool probing = false,
@@ -40,7 +41,7 @@ Future<void> _show(
           child: StatefulBuilder(
             builder: (context, setState) => ConnectPage(
               isZh: isZh,
-              connectMode: 0,
+              connectMode: mode,
               onConnectModeChanged: onMode ?? (_) {},
               isConnecting: connecting,
               probeRunning: probing,
@@ -123,6 +124,22 @@ void main() {
       await _show(tester, timedOut: true, isZh: isZh, textScale: 2);
       await tester.ensureVisible(find.byKey(const Key('lan_manual_fallback')));
       await tester.pump();
+      expect(tester.takeException(), isNull);
+    });
+  }
+  for (final mode in [1, 2]) {
+    testWidgets('fallback mode $mode fits a short 2x viewport', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 280);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await _show(tester, timedOut: true, mode: mode, textScale: 2);
+      final action = find.byKey(
+        Key(mode == 1 ? 'lan_manual_host' : 'lan_usb_connect'),
+      );
+      await tester.ensureVisible(action);
+      await tester.pump();
+      expect(action.hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }
