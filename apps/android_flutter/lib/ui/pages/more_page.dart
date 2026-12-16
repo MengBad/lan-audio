@@ -883,6 +883,7 @@ class MoreServerData {
     required this.wsPort,
     required this.udpPort,
     required this.latencyMs,
+    this.discoverySource,
   });
 
   final String serverId;
@@ -891,4 +892,5 @@ class MoreServerData {
   final int wsPort;
   final int udpPort;
   final int? latencyMs;
+  final String? discoverySource;
 }

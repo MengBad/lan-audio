@@ -12,7 +12,7 @@
 4. Protocol v2 / v3 演进
 5. 产品化 UI 与桌面端交付
 
-当前开发版本：**v2.0.0（未发布）**（统一版本源：仓库根目录 `VERSION`）。最新已发布版本：**v1.23**。
+当前源码版本：**v2.0.0**（统一版本源：仓库根目录 `VERSION`）。最新正式发布：**v2.0.0**。
 
 ## Codex 默认执行路径
 
@@ -79,7 +79,7 @@
 
 ## 发布门控 checklist
 
-- [ ] `apps/android_flutter/lib/main.dart` 中仍调用 `buildAudioConsoleTheme()`
+- [ ] `apps/android_flutter/lib/main.dart` 中仍调用 `buildLanTheme(...)`，且注册深浅主题 token
 - [ ] 生产入口挂载 3-tab `IndexedStack`：`PlayPage` / `ConnectPage` / `SettingsPage`
 - [ ] `MoreServerData` 仍作为 `ConnectPage` 的服务端数据契约（`MorePage` 自 v1.15 起不再挂载）
 - [ ] `PlayPage` 挂载 `ModeSelectorWidget` / `LatencyChartWidget`；连接态主按钮即"断开连接"（决策①，DangerActionButton 仅在未连接但本地播放残留时显示）

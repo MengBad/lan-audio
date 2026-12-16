@@ -19,109 +19,99 @@ import 'ui/pages/more_page.dart';
 import 'ui/pages/play_page.dart';
 import 'ui/pages/power_saving_guide_page.dart';
 import 'ui/pages/settings_page.dart';
+import 'ui/tokens/lan_themes.dart';
 import 'ui/widgets/mode_selector_widget.dart';
 
 const String kAppVersion = '2.0.0';
-const String kUiBuildTag = 'UI build: audio-console-dark-v$kAppVersion';
+const String kUiBuildTag = 'UI build: lan-themes-v$kAppVersion';
 const bool kUseBackgroundPlaybackService = true;
 
-void main() {
-  runApp(const LanAudioApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  // Wait before building any app UI so a saved Console Dark does not flash
+  // the default Island palette. Native splash remains visible while loading.
+  runApp(LanAudioApp(initialTheme: await _readThemeMode()));
 }
 
-/// Wire representation of the user-selected theme mode (UI spec §10 decision ③).
+const _appThemeChannel = MethodChannel('lan_audio/platform');
+
+Future<AppThemeMode> _readThemeMode() async {
+  try {
+    final raw = await _appThemeChannel.invokeMethod<String>('getThemeMode')
+        .timeout(const Duration(seconds: 2));
+    return ThemeStore.decode(raw ?? '');
+  } catch (_) {
+    return AppThemeMode.island;
+  }
+}
+
 enum AppThemeMode {
+  island,
+  console,
+  consoleLight,
+  // Keep source compatibility for existing programmatic callers.
   system,
   light,
   dark;
 
-  static AppThemeMode fromWire(String? value) {
-    switch (value) {
-      case 'light':
-        return AppThemeMode.light;
-      case 'dark':
-        return AppThemeMode.dark;
-      default:
-        return AppThemeMode.system;
-    }
-  }
+  static AppThemeMode fromWire(String? value) => switch (value?.trim()) {
+        'console-light' => consoleLight,
+        'console' || 'console-dark' || 'dark' => console,
+        _ => island,
+      };
 
-  String toWire() {
-    switch (this) {
-      case AppThemeMode.light:
-        return 'light';
-      case AppThemeMode.dark:
-        return 'dark';
-      case AppThemeMode.system:
-        return 'system';
-    }
-  }
+  AppThemeMode get canonical => switch (this) {
+        system || light => island,
+        dark => console,
+        _ => this,
+      };
+
+  LanThemeId get id =>
+      canonical == island ? LanThemeId.island : LanThemeId.console;
+
+  String toWire() => switch (canonical) {
+        consoleLight => 'console-light',
+        console => 'console',
+        _ => 'island',
+      };
 }
 
-/// Encode/decode helper mirroring [ConnectHistoryStore]: pure JSON codec;
-/// persistence is delegated to the optional lan_audio/platform channel
-/// (getThemeMode/setThemeMode, same SharedPreferences-backed pattern as
-/// getConnectHistory/setConnectHistory). Unsupported platforms degrade
-/// gracefully to the default.
 class ThemeStore {
   static String encode(AppThemeMode mode) => jsonEncode(mode.toWire());
 
-  /// Returns [AppThemeMode.system] for empty/unknown payloads.
   static AppThemeMode decode(String raw) {
-    if (raw.trim().isEmpty) {
-      return AppThemeMode.system;
-    }
     try {
       final decoded = jsonDecode(raw);
       return AppThemeMode.fromWire(decoded is String ? decoded : null);
-    } catch (_) {
-      return AppThemeMode.system;
+    } on FormatException {
+      // Older native/preview clients may have stored a plain string.
+      return AppThemeMode.fromWire(raw);
     }
   }
 }
 
 class LanAudioApp extends StatefulWidget {
-  const LanAudioApp({super.key});
+  const LanAudioApp({super.key, this.initialTheme = AppThemeMode.island});
+
+  final AppThemeMode initialTheme;
 
   @override
   State<LanAudioApp> createState() => _LanAudioAppState();
 }
 
 class _LanAudioAppState extends State<LanAudioApp> {
-  static const MethodChannel _appChannel = MethodChannel('lan_audio/platform');
-
-  AppThemeMode _themeMode = AppThemeMode.system;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadThemeMode();
-  }
-
-  Future<void> _loadThemeMode() async {
-    try {
-      final raw = await _appChannel.invokeMethod<String>('getThemeMode') ?? '';
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        _themeMode = ThemeStore.decode(raw);
-      });
-    } catch (_) {
-      // Platform support is optional (tests / desktop); keep default.
-    }
-  }
+  late AppThemeMode _themeMode = widget.initialTheme.canonical;
 
   Future<void> _setThemeMode(AppThemeMode mode) async {
-    setState(() {
-      _themeMode = mode;
-    });
+    final choice = mode.canonical;
+    if (_themeMode == choice) return;
+    setState(() => _themeMode = choice);
     try {
-      await _appChannel.invokeMethod('setThemeMode', {
-        'json': ThemeStore.encode(mode),
+      await _appThemeChannel.invokeMethod('setThemeMode', {
+        'json': ThemeStore.encode(choice),
       });
     } catch (_) {
-      // Persistence is optional; the in-memory selection still applies.
+      // Optional native persistence does not prevent in-memory selection.
     }
   }
 
@@ -129,13 +119,13 @@ class _LanAudioAppState extends State<LanAudioApp> {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'LAN Audio',
-      theme: buildAudioConsoleLightTheme(),
-      darkTheme: buildAudioConsoleTheme(),
-      themeMode: switch (_themeMode) {
-        AppThemeMode.system => ThemeMode.system,
-        AppThemeMode.light => ThemeMode.light,
-        AppThemeMode.dark => ThemeMode.dark,
-      },
+      theme: buildLanTheme(
+        _themeMode.id,
+        consoleBrightness: _themeMode == AppThemeMode.consoleLight
+            ? Brightness.light
+            : Brightness.dark,
+      ),
+      themeAnimationDuration: Duration.zero,
       home: MainShell(
         themeMode: _themeMode,
         onThemeModeChanged: _setThemeMode,
@@ -646,7 +636,7 @@ class _MainShellState extends State<MainShell> {
       _tcpRoundTripMs = (metrics['rtt_ms'] as num?)?.toInt();
       _tcpRoundTripMedianMs = _tcpRoundTripMs;
       _serviceJitterP95Ms =
-          (metrics['jitter_p95_ms'] as num?)?.toInt() ?? _serviceJitterP95Ms;
+          (metrics['jitter_p95_ms'] as num?)?.toInt();
 
       if (runtimeState == 'streaming') {
         _playbackState = PlaybackState.playing;
@@ -2096,6 +2086,7 @@ class _MainShellState extends State<MainShell> {
                           wsPort: s.wsPort,
                           udpPort: s.udpPort,
                           latencyMs: s.latencyMs,
+                          discoverySource: s.source,
                         ))
                     .toList(),
                 selectedServerId: _selectedServerId,
@@ -2172,13 +2163,13 @@ class _MainShellState extends State<MainShell> {
                     padding:
                         const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                     decoration: BoxDecoration(
-                      color: AudioConsoleColors.bg3,
+                      color: context.lan.bg3,
                       borderRadius: BorderRadius.circular(20),
                     ),
                     child: Text(
                       '${_isZh ? '音量' : 'Vol'}: $_androidVolumePct%',
-                      style: const TextStyle(
-                        color: AudioConsoleColors.teal,
+                      style: TextStyle(
+                        color: context.lan.teal,
                         fontFamily: AudioConsoleType.monoFamily,
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
@@ -2194,9 +2185,9 @@ class _MainShellState extends State<MainShell> {
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: _currentTabIndex,
         onTap: (index) => setState(() => _currentTabIndex = index),
-        backgroundColor: AudioConsoleColors.navBackground,
-        selectedItemColor: AudioConsoleColors.navActive,
-        unselectedItemColor: AudioConsoleColors.navInactive,
+        backgroundColor: context.lan.navBackground,
+        selectedItemColor: context.lan.navActive,
+        unselectedItemColor: context.lan.navInactive,
         type: BottomNavigationBarType.fixed,
         items: [
           BottomNavigationBarItem(
@@ -2240,6 +2231,7 @@ class _MainShellState extends State<MainShell> {
       currentLatencyMs: () =>
           _wsConnected ? _serviceBufferedMs.toDouble() : null,
       baselineLatencyMs: () => _baselineLatencyForMode(_currentAudioMode),
+      jitterMs: () => _wsConnected ? _uiJitterP95Ms?.toDouble() : null,
       effectiveCodec: _effectiveCodec,
       sampleRate: _sampleRate,
       channels: _channels,

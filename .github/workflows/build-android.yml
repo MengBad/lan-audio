@@ -80,6 +80,18 @@ jobs:
       - name: Flutter Test
         run: flutter test --no-pub
 
+      - name: Render verified Android UI evidence
+        env:
+          LAN_AUDIO_UI_SCREENSHOT_DIR: ${{ runner.temp }}/lan-audio-android-ui
+        run: flutter test --no-pub test/connection_design_test.dart
+
+      - name: Upload Android widget renders
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-ui-widget-renders
+          path: ${{ runner.temp }}/lan-audio-android-ui/*.png
+          if-no-files-found: error
+
       - name: Flutter Build Debug APK
         run: flutter build apk --debug
 
