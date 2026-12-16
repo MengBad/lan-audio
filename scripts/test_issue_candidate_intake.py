@@ -58,16 +58,30 @@ class IntakeTest(unittest.TestCase):
             with self.subTest(response=response), patch(
                     "issue_candidate_intake.subprocess.run",
                     return_value=SimpleNamespace(stdout=response)), self.assertRaises(ValueError):
-                verify_current(123)
+                verify_current(123, 42)
 
-    def test_live_read_is_argv_only(self):
-        with patch("issue_candidate_intake.subprocess.run", return_value=SimpleNamespace(
-                stdout='{"number":123,"state":"open","labels":["repair-candidate"],"is_pr":false}')) as req:
-            verify_current(123)
-            self.assertEqual(req.call_args.args[0][:3], [
+    def test_live_read_requires_current_owner_label_and_uses_argv_only(self):
+        status = SimpleNamespace(stdout='{"number":123,"state":"open","labels":["repair-candidate"],"is_pr":false}')
+        with patch("issue_candidate_intake.subprocess.run", side_effect=[
+                status, SimpleNamespace(stdout='{"count":12,"changes":[{"id":1,"event":"labeled","actor_id":42}]}')]) as req:
+            verify_current(123, 42)
+            self.assertEqual(req.call_args_list[0].args[0][:3], [
                 "gh", "api", "repos/MengBad/lan-audio/issues/123",
             ])
             self.assertNotIn("shell", req.call_args.kwargs)
+        # A collaborator re-adding the label after removal is not consent.
+        with patch("issue_candidate_intake.subprocess.run", side_effect=[
+                status, SimpleNamespace(stdout='{"count":12,"changes":[{"id":1,"event":"labeled","actor_id":42},'
+                                               '{"id":2,"event":"unlabeled","actor_id":42},'
+                                               '{"id":3,"event":"labeled","actor_id":98}]}')]), self.assertRaises(ValueError):
+            verify_current(123, 42)
+
+    def test_label_history_is_checked_across_pages(self):
+        status = SimpleNamespace(stdout='{"number":123,"state":"open","labels":["repair-candidate"],"is_pr":false}')
+        with patch("issue_candidate_intake.subprocess.run", side_effect=[
+                status, SimpleNamespace(stdout='{"count":100,"changes":[{"id":10,"event":"labeled","actor_id":3}]}'),
+                SimpleNamespace(stdout='{"count":1,"changes":[{"id":11,"event":"labeled","actor_id":42}]}')]):
+            verify_current(123, 42)
 
 
 if __name__ == "__main__":

@@ -42,7 +42,7 @@ def authorize(event, *, actor, triggering_actor, sha):
             "source_sha": sha, "decision": "intake-only"}
 
 
-def verify_current(number):
+def verify_current(number, owner_id):
     # Only use the platform-generated issue number as a path argument; no shell.
     raw = subprocess.run(
         ["gh", "api", f"repos/{REPOSITORY}/issues/{number}",
@@ -54,6 +54,26 @@ def verify_current(number):
             or current.get("is_pr") is not False or LABEL not in current.get("labels", [])):
         raise ValueError("current issue lacks live authorization")
 
+    # A transferred/reapplied label must not resurrect older authorization.
+    # Bound the walk and reject when the latest matching event cannot be proved.
+    newest = None
+    for page in range(1, 11):
+        raw = subprocess.run(
+            ["gh", "api", f"repos/{REPOSITORY}/issues/{number}/events?per_page=100&page={page}",
+             "--jq", '{count: length, changes: [.[] | select((.event == "labeled" or .event == "unlabeled") and .label.name == "repair-candidate") | {id, event, actor_id: .actor.id}]}'],
+            capture_output=True, text=True, check=True, timeout=20,
+        )
+        metadata = json.loads(raw.stdout)
+        for change in metadata["changes"]:
+            if newest is None or change["id"] > newest["id"]:
+                newest = change
+        if metadata["count"] < 100:
+            break
+    else:
+        raise ValueError("issue label history exceeded verification budget")
+    if not newest or newest["event"] != "labeled" or newest["actor_id"] != owner_id:
+        raise ValueError("latest label action was not performed by the repository owner")
+
 
 def main():
     try:
@@ -61,7 +81,7 @@ def main():
         candidate = authorize(event, actor=os.environ["GITHUB_ACTOR"],
                               triggering_actor=os.environ["GITHUB_TRIGGERING_ACTOR"],
                               sha=os.environ["GITHUB_SHA"])
-        verify_current(candidate["issue_number"])
+        verify_current(candidate["issue_number"], event["repository"]["owner"]["id"])
         Path(sys.argv[1]).write_text(json.dumps(candidate, sort_keys=True) + "\n")
     except (ValueError, OSError, KeyError, subprocess.SubprocessError):
         sys.exit("No candidate emitted: authorization could not be verified.")
