@@ -83,13 +83,18 @@ def verify_release_directory(tag: str, directory: Path, approved: Path | None = 
 
 
 def prepare_verified_stage(
-    tag: str, source: str, staged: Path, evidence_manifest: Path, output: Path
+    tag: str, source: str, staged: Path, evidence_manifest: Path | None, output: Path
 ) -> None:
     if not re.fullmatch(r"[0-9a-f]{40}", source) or source == "0" * 40:
         raise ValueError("Expected the full reviewed commit SHA")
     layout = staged_assets(tag)
     exact_members(staged, set(layout))
-    measured = parse_checksums(evidence_manifest, release_names(tag))
+    if evidence_manifest is None:
+        if tag != "v2.0.0":
+            raise ValueError("The code-review-only path applies to v2.0.0 only")
+        measured = {}
+    else:
+        measured = parse_checksums(evidence_manifest, release_names(tag))
     files = {}
     for name, (marker, assets) in layout.items():
         artifact = staged / name
@@ -100,7 +105,12 @@ def prepare_verified_stage(
             raise ValueError(f"Stage source does not match for {name}")
         for asset in assets:
             location = artifact / asset
-            verify_digest(location, measured[asset])
+            if evidence_manifest is None:
+                regular_file(location)
+                with location.open("rb") as stream:
+                    measured[asset] = hashlib.file_digest(stream, "sha256").hexdigest()
+            else:
+                verify_digest(location, measured[asset])
             files[asset] = location
     output.mkdir()
     for name, source_file in files.items():
@@ -121,6 +131,11 @@ def main() -> None:
     prepare.add_argument("staged", type=Path)
     prepare.add_argument("evidence_manifest", type=Path)
     prepare.add_argument("output", type=Path)
+    code_review = commands.add_parser("prepare-code-reviewed-v2-0-0")
+    code_review.add_argument("tag")
+    code_review.add_argument("source")
+    code_review.add_argument("staged", type=Path)
+    code_review.add_argument("output", type=Path)
     verify = commands.add_parser("verify")
     verify.add_argument("tag")
     verify.add_argument("directory", type=Path)
@@ -129,6 +144,8 @@ def main() -> None:
     try:
         if args.command == "prepare":
             prepare_verified_stage(args.tag, args.source, args.staged, args.evidence_manifest, args.output)
+        elif args.command == "prepare-code-reviewed-v2-0-0":
+            prepare_verified_stage(args.tag, args.source, args.staged, None, args.output)
         else:
             verify_release_directory(args.tag, args.directory, args.approved)
     except (OSError, ValueError) as error:

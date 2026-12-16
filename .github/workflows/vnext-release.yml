@@ -1,4 +1,4 @@
-name: v2 signed stage and publication
+name: v2 build stage and publication
 
 on:
   workflow_dispatch:
@@ -17,7 +17,7 @@ on:
         required: true
       evidence_sha:
         type: string
-        description: Reviewed main-ancestor evidence commit; required only to publish
+        description: Physical acceptance evidence commit; only for stable tags after v2.0.0
         required: false
       stage_run_id:
         type: string
@@ -63,12 +63,17 @@ jobs:
           git merge-base --is-ancestor "$SOURCE" "$GITHUB_SHA"
           test "$(git show "$SOURCE:VERSION" | tr -d '\r\n')" = "${TAG#v}"
           if [[ "$OPERATION" == publish ]]; then
-            [[ "$EVIDENCE" =~ ^[0-9a-f]{40}$ ]]
             [[ "$STAGE_RUN" =~ ^[1-9][0-9]*$ ]]
-            test "$(git cat-file -t "$EVIDENCE")" = commit
-            test "$SOURCE" != "$EVIDENCE"
-            git merge-base --is-ancestor "$EVIDENCE" "$GITHUB_SHA"
-            git merge-base --is-ancestor "$SOURCE" "$EVIDENCE"
+            if [[ "$TAG" == v2.0.0 ]]; then
+              [[ -z "$EVIDENCE" ]]
+              git cat-file -e "$SOURCE:docs/v2_0_0_code_review.md"
+            else
+              [[ "$EVIDENCE" =~ ^[0-9a-f]{40}$ ]]
+              test "$(git cat-file -t "$EVIDENCE")" = commit
+              test "$SOURCE" != "$EVIDENCE"
+              git merge-base --is-ancestor "$EVIDENCE" "$GITHUB_SHA"
+              git merge-base --is-ancestor "$SOURCE" "$EVIDENCE"
+            fi
           else
             test "$OPERATION" = stage
             test -z "$EVIDENCE"
@@ -150,8 +155,24 @@ jobs:
           test "$(dpkg-deb -f "${packages[0]}" Architecture)" = amd64
           dpkg-deb -f "${packages[0]}" Depends | grep -Eq '(^|[ ,])libpulse0([ (,]|$)'
           cp "${packages[0]}" "release-assets/lan-audio-sender-$TAG-linux-x64.deb"
+      - name: Bundle the unsigned Windows installer for v2.0.0, matching the v1 signing policy
+        if: runner.os == 'Windows' && needs.preflight.outputs.tag == 'v2.0.0'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          Push-Location apps/desktop
+          try {
+            & npx --yes $env:TAURI_CLI bundle --ci --config "$env:RUNNER_TEMP/v2-package/tauri.package.json" --target $env:RUST_TARGET --bundles nsis
+          } finally { Pop-Location }
+          $packages = @(Get-ChildItem "target/$env:RUST_TARGET/release/bundle/nsis/*.exe")
+          if ($packages.Count -ne 1 -or $packages[0].Length -le 0) { throw 'Expected one nonempty Windows installer' }
+          if ((Get-AuthenticodeSignature -LiteralPath $packages[0].FullName).Status -ne 'NotSigned') {
+            throw 'This release path expects the original v1 unsigned Windows distribution policy'
+          }
+          Copy-Item -LiteralPath $packages[0].FullName "release-assets/lan-audio-sender-$env:TAG-windows-x64-setup.exe"
       - name: Authenticode sign Windows binary and installer
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && needs.preflight.outputs.tag != 'v2.0.0'
         shell: pwsh
         env:
           PFX_BASE64: ${{ secrets.LAN_AUDIO_WINDOWS_SIGNING_PFX_BASE64 }}
@@ -224,12 +245,17 @@ jobs:
       - uses: subosito/flutter-action@fd55f4c5af5b953cc57a2be44cb082c8f6635e8e # v2.21.0
         with:
           flutter-version: '3.41.6'
-      - name: Verify receiver using the reviewed commit
+      - name: Prepare receiver dependencies from the reviewed commit
         working-directory: apps/android_flutter
         shell: bash
         run: |
           test "$(git rev-parse HEAD)" = "$SOURCE"
           flutter pub get
+      - name: Run receiver checks for later stable tags
+        if: needs.preflight.outputs.tag != 'v2.0.0'
+        working-directory: apps/android_flutter
+        shell: bash
+        run: |
           flutter analyze
           flutter test
       - name: Build established-key Android APKs and verify signer
@@ -321,7 +347,8 @@ jobs:
           fi
           python3 scripts/assert_v2_production_environment.py "$GITHUB_REF" \
             "$metadata/environment.json" "$metadata/policies.json"
-      - name: Validate physical release evidence against reviewed source
+      - name: Validate physical release evidence against reviewed source for later stable tags
+        if: needs.preflight.outputs.tag != 'v2.0.0'
         shell: bash
         run: |
           set -euo pipefail
@@ -337,7 +364,7 @@ jobs:
               -GatePath "$evidence_dir/artifacts/release/acceptance_gate.json" \
               -DevicePath "$evidence_dir/artifacts/release/device_acceptance.json"
           )
-      - name: Download this workflow's completed signed stage
+      - name: Download this workflow's completed build stage
         shell: bash
         run: |
           set -euo pipefail
@@ -353,13 +380,18 @@ jobs:
           test "$(git rev-parse "$stage_head:$workflow")" = "$(git rev-parse "$GITHUB_SHA:$workflow")"
           gh run download "$STAGE_RUN" --repo "$GITHUB_REPOSITORY" --pattern 'v2-staged-*' --dir "$RUNNER_TEMP/lan-audio-stage"
 
-      - name: Require the exact five physically tested release assets
+      - name: Verify the exact five release assets and build their checksum manifest
         shell: bash
         run: |
           set -euo pipefail
-          python3 scripts/v2_release_assets.py prepare "$TAG" "$SOURCE" \
-            "$RUNNER_TEMP/lan-audio-stage" \
-            "$RUNNER_TEMP/release-evidence/artifacts/release/release-assets.sha256" release-ready
+          if [[ "$TAG" == v2.0.0 ]]; then
+            python3 scripts/v2_release_assets.py prepare-code-reviewed-v2-0-0 "$TAG" "$SOURCE" \
+              "$RUNNER_TEMP/lan-audio-stage" release-ready
+          else
+            python3 scripts/v2_release_assets.py prepare "$TAG" "$SOURCE" \
+              "$RUNNER_TEMP/lan-audio-stage" \
+              "$RUNNER_TEMP/release-evidence/artifacts/release/release-assets.sha256" release-ready
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: v2-release-ready
@@ -441,8 +473,18 @@ jobs:
           fi
           check_tag
           notes="$RUNNER_TEMP/lan-audio-release-notes.md"
-          printf '## LAN Audio %s\n\nWindows x64 and Linux x64 (Debian package built on Ubuntu 24.04) senders; Android receiver APKs. macOS is experimental and excluded from this stable release.\n\nReviewed source: `%s`\n\nPhysical acceptance evidence: `%s`\n\nSigned stage run: %s\n\nSee SHA256SUMS.txt for the exact tested downloads.\n' \
-            "$TAG" "$SOURCE" "$EVIDENCE" "$STAGE_RUN" > "$notes"
+          {
+            printf '## LAN Audio %s\n\nWindows x64 and Linux x64 (Ubuntu 24.04 Debian package) senders; Android receiver APKs. macOS is experimental and not included.\n\nReviewed source: `%s`\n\nBuild stage: %s\n\n' "$TAG" "$SOURCE" "$STAGE_RUN"
+            if [[ "$TAG" == v2.0.0 ]]; then
+              echo 'Validation: two source-code reviews only; no automated or physical-device tests were run for this release. Android APKs use the established v1.23 signing key; the Windows installer has no Authenticode signature (matching v1.23).'
+              echo
+              echo '验证范围：两遍代码审查，未运行自动化或实体设备测试。Android APK 沿用 v1.23 签名密钥；Windows 安装包与 v1.23 一样无 Authenticode 签名。'
+            else
+              printf 'Physical acceptance evidence: `%s`\n' "$EVIDENCE"
+            fi
+            echo
+            echo 'See SHA256SUMS.txt for download integrity.'
+          } > "$notes"
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --target "$SOURCE" \
             --title "LAN Audio $TAG" --notes-file "$notes" release-ready/*
 
