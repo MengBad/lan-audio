@@ -1,0 +1,204 @@
+name: Publish approved LAN Audio v2.0.0
+
+on:
+  workflow_dispatch:
+    inputs:
+      settings_checked_in_github:
+        description: Confirm repository Settings shows immutable releases enabled and the v2 tag rule has no bypass
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: lan-audio-v2-release-${{ github.repository }}
+  cancel-in-progress: false
+
+env:
+  SOURCE: f2e9630c5bd307d1f361ce51d3386749a133867d
+  TAG: v2.0.0
+  STAGE_RUN: '49875134043'
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  verify:
+    if: >
+      github.repository == 'MengBad/lan-audio' && github.ref == 'refs/heads/main' &&
+      github.actor == 'MengBad' && github.triggering_actor == 'MengBad' &&
+      github.run_attempt == '1' && inputs.settings_checked_in_github
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: f2e9630c5bd307d1f361ce51d3386749a133867d
+          persist-credentials: false
+      - name: Check exact source and native deployment protection
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$SOURCE" ]]
+          [[ "$(tr -d '\r\n' < VERSION)" == '2.0.0' ]]
+          git cat-file -e "$SOURCE:docs/v2_0_0_code_review.md"
+          git diff --quiet "$SOURCE" -- .
+          endpoint="repos/$GITHUB_REPOSITORY/environments/v2-production"
+          gh api --method GET -H 'X-GitHub-Api-Version: 2026-03-10' "$endpoint" > "$RUNNER_TEMP/env.json"
+          gh api --method GET -H 'X-GitHub-Api-Version: 2026-03-10' "$endpoint/deployment-branch-policies?per_page=100" > "$RUNNER_TEMP/branches.json"
+          python3 scripts/assert_v2_production_environment.py "$GITHUB_REF" "$RUNNER_TEMP/env.json" "$RUNNER_TEMP/branches.json"
+          jq -e '[.protection_rules[] | select(.type=="required_reviewers") | .reviewers[] |
+            {type, id: .reviewer.id}] == [{"type":"User","id":60543778}]' "$RUNNER_TEMP/env.json" >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/rulesets/29678990" | jq -e '
+            .name == "LAN Audio v2 immutable tags" and .source == "MengBad/lan-audio"
+            and .target == "tag" and .enforcement == "active"
+            and .conditions.ref_name.include == ["refs/tags/v2.*"] and .conditions.ref_name.exclude == []
+            and ([.rules[].type] | sort) == ["deletion","update"]
+            and ((has("bypass_actors") | not) or .bypass_actors == [])' >/dev/null
+      - name: Verify pinned stage metadata and five built payloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$STAGE_RUN" |
+            jq -e --arg source "$SOURCE" --arg repository "$GITHUB_REPOSITORY" '
+              .head_sha == $source and .head_branch == "main"
+              and .head_repository.full_name == $repository and .event == "workflow_dispatch"
+              and .conclusion == "success" and (.path | split("@")[0]) == ".github/workflows/vnext-release.yml"' >/dev/null
+          cat > "$RUNNER_TEMP/expected.json" <<'JSON'
+          [
+            {"id":17035427808,"name":"v2-staged-android","digest":"sha256:9a71af5b8caa8657cd2813aff5f5cf01e32d2204daedcc8a90e3a94ccc9049df"},
+            {"id":17036121649,"name":"v2-staged-linux-x64","digest":"sha256:f2fcce1aa1367e43a2b7933e091d02cf721aefeb989233fd392b8ebdd5f70b3d"},
+            {"id":17034674807,"name":"v2-staged-windows-x64","digest":"sha256:5dc8ccf41976a361b91335ceeaaacedaa388f8b933dc1eb58181f5b8b19530d7"}
+          ]
+          JSON
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$STAGE_RUN/artifacts?per_page=100" |
+            jq -e --slurpfile expected "$RUNNER_TEMP/expected.json" '
+              .total_count == 3 and (.artifacts | length) == 3
+              and all(.artifacts[]; .expired == false)
+              and ([.artifacts[] | {id,name,digest}] | sort_by(.name)) == $expected[0]' >/dev/null
+          mkdir -p "$RUNNER_TEMP/staged"
+          while IFS=$'\t' read -r id name digest; do
+            archive="$RUNNER_TEMP/$name.zip"
+            curl --disable --silent --show-error --fail --location --retry 2 --max-time 100 \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$archive"
+            printf '%s  %s\n' "${digest#sha256:}" "$archive" | sha256sum --check
+            mkdir "$RUNNER_TEMP/staged/$name"
+            unzip -q "$archive" -d "$RUNNER_TEMP/staged/$name"
+          done < <(jq -r '.[] | [.id,.name,.digest] | @tsv' "$RUNNER_TEMP/expected.json")
+          python3 scripts/v2_release_assets.py prepare-code-reviewed-v2-0-0 \
+            "$TAG" "$SOURCE" "$RUNNER_TEMP/staged" release-ready
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: verified-v2-0-0-release-assets
+          path: release-ready/
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    if: github.run_attempt == '1'
+    needs: verify
+    environment: v2-production
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: f2e9630c5bd307d1f361ce51d3386749a133867d
+          persist-credentials: false
+      - name: Reconfirm approved controls and download reviewed payloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          endpoint="repos/$GITHUB_REPOSITORY/environments/v2-production"
+          gh api --method GET -H 'X-GitHub-Api-Version: 2026-03-10' "$endpoint" > "$RUNNER_TEMP/env.json"
+          gh api --method GET -H 'X-GitHub-Api-Version: 2026-03-10' "$endpoint/deployment-branch-policies?per_page=100" > "$RUNNER_TEMP/branches.json"
+          python3 scripts/assert_v2_production_environment.py "$GITHUB_REF" "$RUNNER_TEMP/env.json" "$RUNNER_TEMP/branches.json"
+          jq -e '[.protection_rules[] | select(.type=="required_reviewers") | .reviewers[] |
+            {type, id: .reviewer.id}] == [{"type":"User","id":60543778}]' "$RUNNER_TEMP/env.json" >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/rulesets/29678990" | jq -e '
+            .target == "tag" and .enforcement == "active" and .source == "MengBad/lan-audio"
+            and .conditions.ref_name.include == ["refs/tags/v2.*"] and .conditions.ref_name.exclude == []
+            and ([.rules[].type] | sort) == ["deletion","update"]
+            and ((has("bypass_actors") | not) or .bypass_actors == [])' >/dev/null
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name verified-v2-0-0-release-assets --dir release-ready
+          python3 scripts/v2_release_assets.py verify "$TAG" release-ready
+      - name: Create a draft, verify its contents, and publish the exact build
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="repos/$GITHUB_REPOSITORY"
+          ref_endpoint="$root/git/ref/tags/$TAG"
+          api() { gh api -H 'X-GitHub-Api-Version: 2026-03-10' "$@"; }
+          absent_tag() {
+            local code
+            code="$(curl --disable --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' \
+              -H "Authorization: Bearer $GH_TOKEN" -H 'X-GitHub-Api-Version: 2026-03-10' \
+              "https://api.github.com/$ref_endpoint")"
+            [[ "$code" == '404' ]] || { echo "::error::Expected absent protected tag (HTTP 404); found HTTP $code"; exit 1; }
+          }
+          approved_digests="$(cd release-ready && sha256sum -- * | LC_ALL=C sort -k2)"
+          verify_assets() {
+            local release_path="$1" manifest
+            manifest="$(api --paginate --slurp "$release_path/assets?per_page=100" | jq -er '
+              [.[][]] as $assets | if ($assets|length) == 6 and all($assets[];
+                .state == "uploaded" and (.name|test("^[A-Za-z0-9_.-]+$"))
+                and (.digest | type == "string" and test("^sha256:[0-9a-f]{64}$")))
+              then $assets | sort_by(.name)[] | "\(.digest | sub("^sha256:";""))  \(.name)"
+              else error("missing, extra or invalid uploaded asset") end')"
+            [[ "$manifest" == "$approved_digests" ]] || { echo "::error::Asset digest list differs from the approved build"; exit 1; }
+          }
+          fetch_assets() {
+            local release_path="$1" output="$2" items
+            mkdir "$output"
+            items="$(api --paginate --slurp "$release_path/assets?per_page=100" | jq -er '
+              [.[][]] as $assets | if ($assets|length) == 6 and all($assets[];
+                (.id|type) == "number" and (.name | test("^[A-Za-z0-9_.-]+$")))
+              then $assets[] | [.id,.name] | @tsv else error("invalid asset list") end')"
+            while IFS=$'\t' read -r id name; do
+              [[ "$name" != '.' && "$name" != '..' && ! -e "$output/$name" ]]
+              api -H 'Accept: application/octet-stream' "$root/releases/assets/$id" > "$output/$name"
+            done <<< "$items"
+            python3 scripts/v2_release_assets.py verify "$TAG" "$output" --approved release-ready
+          }
+          release_records() {
+            api --paginate --slurp "$root/releases?per_page=100" | jq -ec --arg tag "$TAG" '[.[][] | select(.tag_name == $tag)]'
+          }
+          absent_tag
+          [[ "$(release_records)" == '[]' ]] || { echo "::error::A release or draft already has this name"; exit 1; }
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          ## LAN Audio v2.0.0
+
+          Windows x64 and Linux x64 senders; signed Android receiver APKs. macOS remains experimental and is not included.
+
+          Windows and Linux 安装包、Android 接收端 APK。Android 沿用 v1.23 签名；Windows 安装包与 v1.23 一样不含 Authenticode 签名。本次做了两遍代码审查，未运行测试。macOS 不属于正式支持范围。
+
+          Review and build verification:
+          - Source: f2e9630c5bd307d1f361ce51d3386749a133867d
+          - Build: https://github.com/MengBad/lan-audio/actions/runs/49875134043
+          - See SHA256SUMS.txt for each package's hash.
+          NOTES
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --latest=false \
+            --target "$SOURCE" --title 'LAN Audio v2.0.0' --notes-file "$RUNNER_TEMP/notes.md" release-ready/*
+          rid="$(release_records | jq -er --arg source "$SOURCE" '
+            if length == 1 and .[0].draft == true and .[0].prerelease == false and .[0].target_commitish == $source
+            then .[0].id | select(type == "number") else error("exact unpublished draft unavailable") end')"
+          release_path="$root/releases/$rid"
+          verify_assets "$release_path"
+          fetch_assets "$release_path" "$RUNNER_TEMP/draft-download"
+          absent_tag
+          api --method PATCH "$release_path" -F draft=false -F prerelease=false \
+            -f target_commitish="$SOURCE" -f make_latest=true |
+            jq -e --arg tag "$TAG" '.draft == false and .prerelease == false and .tag_name == $tag' >/dev/null
+          api "$release_path" |
+            jq -e --arg tag "$TAG" '.immutable == true and .draft == false and .prerelease == false and .tag_name == $tag' >/dev/null
+          api "$ref_endpoint" | jq -e --arg source "$SOURCE" '.object.type=="commit" and .object.sha==$source' >/dev/null
+          verify_assets "$release_path"
+          fetch_assets "$release_path" "$RUNNER_TEMP/published-download"
+          api "$root/releases/latest" |
+            jq -er --arg tag "$TAG" 'select(.tag_name == $tag and .immutable == true and .draft == false and .prerelease == false) | .html_url'
