@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lan_audio_android/ui/audio_console_status.dart';
 import 'package:lan_audio_android/ui/pages/connect_page.dart';
@@ -50,6 +51,24 @@ Widget _connect({
   wsConnected: false,
   connectHistory: const [],
 );
+
+Future<bool> _loadEvidenceFonts() async {
+  Future<void> load(String family, Future<ByteData> data) async {
+    final loader = FontLoader(family)..addFont(data);
+    await loader.load();
+  }
+
+  await load('DM Sans', rootBundle.load('assets/fonts/dm_sans/DMSans-Variable.ttf'));
+  await load('IBM Plex Mono', rootBundle.load('assets/fonts/ibm_plex_mono/IBMPlexMono-Regular.ttf'));
+  await load('MaterialIcons', rootBundle.load('fonts/MaterialIcons-Regular.otf'));
+  final cjk = File(
+    Platform.environment['LAN_AUDIO_UI_CJK_FONT'] ??
+        '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc',
+  );
+  if (!await cjk.exists()) return false;
+  await load('Design CJK', cjk.readAsBytes().then(ByteData.sublistView));
+  return true;
+}
 
 void main() {
   for (final variant in LanThemeId.values) {
@@ -126,6 +145,8 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     final host = TextEditingController();
     addTearDown(host.dispose);
+    final hasCjk = await tester.runAsync(_loadEvidenceFonts) ?? false;
+    String label(String zh, String en) => hasCjk ? zh : en;
 
     Future<void> capture(String label, ThemeData theme, Widget view) async {
       final key = GlobalKey();
@@ -133,7 +154,10 @@ void main() {
         RepaintBoundary(
           key: key,
           child: MaterialApp(
-            theme: theme,
+            debugShowCheckedModeBanner: false,
+            theme: hasCjk
+                ? theme.copyWith(textTheme: theme.textTheme.apply(fontFamilyFallback: const ['Design CJK']))
+                : theme,
             home: Scaffold(body: view),
           ),
         ),
@@ -166,7 +190,7 @@ void main() {
       chooseMode: (_) {},
       select: (_) {},
       connect: () {},
-      isZh: true,
+      isZh: hasCjk,
     );
     await capture(
       'android-island-connect-ui',
@@ -182,21 +206,21 @@ void main() {
       'android-console-dark-play-ui',
       buildLanTheme(LanThemeId.console),
       PlayPage(
-        isZh: true,
+        isZh: hasCjk,
         consoleState: ConsoleUiState.streaming,
-        statusChipLabel: '播放状态演示',
-        statusText: '测试画面，不含网络或音频实测数据。',
+        statusChipLabel: label('播放状态演示', 'Playback preview'),
+        statusText: label('测试画面，不含网络或音频实测数据。', 'Test view. No measured network or audio data.'),
         isConnecting: false,
         wsConnected: true,
         playbackStopped: false,
         metricBufferText: '—',
         metricUnderrunText: '—',
         tcpRoundTripMs: null,
-        modeItems: const [
-          ModeSelectorItem(id: 'ultra_low_latency', name: '极速', desc: ''),
-          ModeSelectorItem(id: 'low_latency', name: '低延迟', desc: ''),
-          ModeSelectorItem(id: 'balanced', name: '均衡', desc: ''),
-          ModeSelectorItem(id: 'high_quality', name: '高质量', desc: ''),
+        modeItems: [
+          ModeSelectorItem(id: 'ultra_low_latency', name: label('极速', 'Ultra'), desc: ''),
+          ModeSelectorItem(id: 'low_latency', name: label('低延迟', 'Low'), desc: ''),
+          ModeSelectorItem(id: 'balanced', name: label('均衡', 'Balanced'), desc: ''),
+          ModeSelectorItem(id: 'high_quality', name: label('高质量', 'High quality'), desc: ''),
         ],
         currentModeId: 'balanced',
         modeSelectorEnabled: true,

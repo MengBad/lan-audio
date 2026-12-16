@@ -83,7 +83,12 @@ jobs:
       - name: Render verified Android UI evidence
         env:
           LAN_AUDIO_UI_SCREENSHOT_DIR: ${{ runner.temp }}/lan-audio-android-ui
-        run: flutter test --no-pub test/connection_design_test.dart
+        run: |
+          if [[ ! -r /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc ]]; then
+            sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
+            sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+          fi
+          flutter test --no-pub test/connection_design_test.dart
 
       - name: Upload Android widget renders
         uses: actions/upload-artifact@v4
