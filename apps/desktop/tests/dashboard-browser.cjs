@@ -56,6 +56,37 @@ async function check() {
     const heading = page.locator('#statusHeadline');
     const verifyHeading = value => page.waitForFunction(s => document.getElementById('statusHeadline').textContent === s, value);
     await verifyHeading('Ready to send audio');
+    const themeId = () => page.locator('html').getAttribute('data-theme');
+    assert.equal(await themeId(), 'island');
+    const contrast = async () => page.evaluate(() => {
+      const main = getComputedStyle(document.querySelector('.hero-card'));
+      const ink = getComputedStyle(document.querySelector('.station-headline')).color;
+      const luminance = rgb => {
+        const values = rgb.match(/[0-9.]+/g).slice(0, 3).map(x => Number(x) / 255)
+          .map(x => x <= .04045 ? x / 12.92 : Math.pow((x + .055) / 1.055, 2.4));
+        return values[0] * .2126 + values[1] * .7152 + values[2] * .0722;
+      };
+      const [dark, light] = [luminance(main.backgroundColor), luminance(ink)].sort((a,b) => a-b);
+      return (light + .05) / (dark + .05);
+    });
+    for (const theme of ['island', 'console']) {
+      await page.selectOption('#themeToggle', theme);
+      assert.equal(await themeId(), theme);
+      await page.setViewportSize({ width: 360, height: 660 });
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      assert.ok(await contrast() >= 4.5);
+    }
+    await page.reload();
+    await verifyHeading('Ready to send audio');
+    assert.equal(await themeId(), 'console');
+    for (const [old, expected] of [['dark','console'], ['light','island'], ['auto','island'], ['bad','island']]) {
+      await page.evaluate(value => localStorage.setItem('lan_audio_theme', value), old);
+      await page.reload();
+      await verifyHeading('Ready to send audio');
+      assert.equal(await themeId(), expected);
+    }
+    await page.setViewportSize({ width: 520, height: 650 });
+
     assert.equal(await page.locator('#settingsDetails').getAttribute('open'), null);
     assert.equal(await page.locator('#logPane').textContent(), '');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
@@ -85,7 +116,11 @@ async function check() {
     const cssMotion = await page.locator('#primaryActionBtn').evaluate(el => getComputedStyle(el).transitionDuration);
     assert.equal(cssMotion, '0s');
     if (process.env.LAN_AUDIO_SCREENSHOT) {
-      await page.screenshot({ path: resolve(process.env.LAN_AUDIO_SCREENSHOT, 'lan-audio-vnext-desktop-streaming.png') });
+      assert.equal(await page.locator('#primaryActionBtn').evaluate(el => getComputedStyle(el).borderTopWidth), '2px');
+      for (const theme of ['island', 'console']) {
+        await page.selectOption('#themeToggle', theme);
+        await page.screenshot({ path: resolve(process.env.LAN_AUDIO_SCREENSHOT, `desktop-${theme}-streaming.png`) });
+      }
     }
 
     await page.locator('#logsSummary').click();

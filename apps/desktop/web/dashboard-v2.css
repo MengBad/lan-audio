@@ -32,7 +32,7 @@ body { background: var(--bg); }
   overflow: hidden;
   padding: clamp(14px, 4vw, 22px);
   border-color: var(--station-edge);
-  background: linear-gradient(145deg, var(--station-surface), var(--bg2) 65%);
+  background: var(--bg2);
 }
 .hero-card::before {
   content: '';
@@ -107,4 +107,31 @@ body { background: var(--bg); }
 @media (forced-colors: active) {
   .brand-mark, .card.hero-card, .station-transport { border-color: CanvasText; }
   .station-headline, .station-feedback { color: CanvasText; }
+}
+
+/* Shared layout: only color and shape tokens differ between themes. */
+.header, .header-controls { flex-wrap: wrap; row-gap: 8px; }
+.card { border-width: var(--card-outline); }
+.station-mascot {
+  display: var(--mascot-display);
+  float: inline-end;
+  width: clamp(48px, 21%, 88px);
+  height: auto;
+  margin-inline-start: 10px;
+}
+.station-headline { overflow-wrap: anywhere; }
+.primary:not(.stop) {
+  color: var(--primary-ink);
+  background: var(--primary-fill);
+  box-shadow: inset 0 calc(-1 * var(--primary-ledge)) 0 rgb(0 0 0 / .18);
+}
+.primary.stop {
+  background: transparent;
+  color: var(--error-text);
+  border: 2px solid var(--danger-outline);
+  box-shadow: none;
+}
+:where(button, select, summary):focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
 }

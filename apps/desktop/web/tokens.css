@@ -1,0 +1,47 @@
+      :root {
+        --bg: #0C0F14;  --bg2: #131720;  --bg3: #1A1F2C;
+        --surface: #1E2433;  --surface2: #252B3B;
+        --border: rgba(255,255,255,0.07);  --border-strong: rgba(255,255,255,0.12);
+        --text: #F0F2F7;  --text2: #8892A4;  --text3: #6B7789;
+        --teal: #00D4AA;  --teal-dim: rgba(0,212,170,0.12);  --teal-glow: rgba(0,212,170,0.25);
+        --amber: #F59E0B;  --error: #EF4444;  --error-text: #F87171;
+        --danger-solid: #DC2626;  --info: #60A5FA;
+        --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px;
+        --r-chip: 6px; --r-button: 10px; --r-card: 14px; --r-pill: 20px;
+        --font-ui: 'DM Sans', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
+        --font-mono: 'IBM Plex Mono', Consolas, 'Courier New', monospace;
+        --dur-fast: 150ms; --dur-state: 200ms; --dur-pulse: 2000ms;
+        /* aliases (keep old vars) */
+        --panel: var(--surface);  --line: var(--border);
+        --accent: var(--teal);  --accent-dim: var(--teal-dim);  --accent-glow: var(--teal-glow);
+        --warn: var(--amber);  --muted: var(--text2);  --mono: var(--font-mono);
+        --card-radius: var(--r-card);
+        --chart-grid: rgba(255,255,255,0.05);
+        --chart-axis: rgba(74,85,104,0.9);
+      }
+
+:root {
+  --card-outline: 1px;
+  --primary-ledge: 0px;
+  --mascot-display: none;
+  --primary-fill: #00D4AA;
+  --primary-ink: #0C0F14;
+  --status-halo: rgba(0,212,170,.13);
+  --danger-outline: #F87171;
+}
+:root[data-theme="island"] {
+  color-scheme: light;
+  --bg: #FBF3DC; --bg2: #F6ECCE; --bg3: #EFE4C1;
+  --surface: #FFFDF4; --surface2: #F3E9CD;
+  --border: #EADFB9; --border-strong: #AA9871;
+  --text: #5B4A36; --text2: #715F49; --text3: #746249;
+  --teal: #246C46; --teal-dim: #D8EDBD; --teal-glow: #B5DE9B;
+  --amber: #795007; --error: #A92B35; --error-text: #A92B35;
+  --danger-solid: #A92B35; --info: #285D73; --danger-outline: #A92B35;
+  --r-chip: 16px; --r-button: 28px; --r-card: 28px;
+  --card-outline: 3px; --primary-ledge: 4px;
+  --primary-fill: #8FD18A; --primary-ink: #3B2F20;
+  --status-halo: #D8EDBD; --mascot-display: block;
+  --chart-grid: #EFE4C1; --chart-axis: #715F49;
+}
+:root[data-theme="console"] { color-scheme: dark; }
