@@ -1062,23 +1062,6 @@ class _MainShellState extends State<MainShell> {
     );
   }
 
-  Future<int?> _measureTcpLatencyMs(String host, int port) async {
-    final start = DateTime.now();
-    Socket? socket;
-    try {
-      socket = await Socket.connect(
-        host,
-        port,
-        timeout: const Duration(milliseconds: 500),
-      );
-      return DateTime.now().difference(start).inMilliseconds;
-    } catch (_) {
-      return null;
-    } finally {
-      await socket?.close();
-    }
-  }
-
   Future<bool> _getFirstUseHintConsumed() async {
     try {
       return await _platformChannel

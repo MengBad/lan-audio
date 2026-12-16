@@ -20,4 +20,6 @@ jobs:
       - name: Build the production headless sender
         run: cargo +stable build --locked -p lan_audio_server --bin desktop_headless
       - name: Resolve the sender on a separate virtual NIC and verify endpoint reachability
-        run: sudo bash scripts/check_mdns_virtual_lan.sh target/debug/desktop_headless
+        run: |
+          sudo bash scripts/check_mdns_virtual_lan.sh target/debug/desktop_headless normal
+          sudo bash scripts/check_mdns_virtual_lan.sh target/debug/desktop_headless late

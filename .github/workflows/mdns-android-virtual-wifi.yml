@@ -30,7 +30,8 @@ jobs:
         run: |
           sudo chown "$USER" /dev/kvm
           sudo chmod u+rw /dev/kvm
-          sdkmanager "emulator" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "system-images;android-34;google_apis;x86_64"
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK required}}"
+          "$sdk_root/cmdline-tools/latest/bin/sdkmanager" "emulator" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "system-images;android-34;google_apis;x86_64"
       - name: Build actual receiver
         working-directory: apps/android_flutter
         run: flutter build apk --debug --target-platform android-x64
