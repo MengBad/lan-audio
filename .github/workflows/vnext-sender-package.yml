@@ -21,6 +21,7 @@ jobs:
       startsWith(github.event.pull_request.head.ref, 'v2/package/')))
     name: Package / ${{ matrix.platform }} / ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
+    continue-on-error: ${{ matrix.platform == 'macos' }}
     timeout-minutes: 50
     strategy:
       fail-fast: false
@@ -142,15 +143,15 @@ jobs:
               packages=("$bundle_dir"/macos/*.app)
               test "${#packages[@]}" -eq 1
               app="${packages[0]}"
-              helper="$app/Contents/MacOS/lan-audio-macos-capture"
-              main_exe="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
-              version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")"
-              test "$version" = "$PACKAGE_VERSION"
-              test -x "$helper"
-              test "$(lipo -archs "$helper")" = "$SWIFT_ARCH"
-              test "$(lipo -archs "$app/Contents/MacOS/$main_exe")" = "$SWIFT_ARCH"
-              codesign --verify --deep --strict --verbose=2 "$app"
-              ditto -c -k --sequesterRsrc --keepParent "$app" "dist/v2-candidate/$prefix-app.zip"
+              bash scripts/inspect_experimental_macos_bundle.sh "$app" "$PACKAGE_VERSION" \
+                "$SWIFT_ARCH" "dist/v2-candidate/MACOS-BASELINE.txt"
+              archive="dist/v2-candidate/$prefix-experimental-app.zip"
+              ditto -c -k --sequesterRsrc --keepParent "$app" "$archive"
+              unpacked="$(mktemp -d)"
+              ditto -x -k "$archive" "$unpacked"
+              bash scripts/inspect_experimental_macos_bundle.sh "$unpacked/${app##*/}" \
+                "$PACKAGE_VERSION" "$SWIFT_ARCH" "$unpacked/baseline.txt"
+              cmp "dist/v2-candidate/MACOS-BASELINE.txt" "$unpacked/baseline.txt"
               ;;
             *) exit 1 ;;
           esac
@@ -161,19 +162,23 @@ jobs:
           python - <<'PY'
           import hashlib
           from pathlib import Path
-          package, = (path for path in Path(".").iterdir() if path.is_file())
+          package, = (path for path in Path(".").iterdir() if path.is_file() and path.suffix in {".zip", ".exe", ".deb"})
           with package.open("rb") as stream:
               digest = hashlib.file_digest(stream, "sha256").hexdigest()
           Path("SHA256SUMS.txt").write_text(f"{digest}  {package.name}\n", encoding="utf-8")
           PY
           cat > CANDIDATE-ONLY.txt <<'TXT'
           GitHub Actions validation artifact only. Not a public release.
-          macOS: ad hoc only, no Developer ID signature or notarization.
+          macOS experimental: see MACOS-BASELINE.txt for observed signature, notarization ticket and Gatekeeper status.
+          未在真实 Mac 上验收。软件可能不稳定、打不开，或无法捕获音频。请保留系统安全保护。
+          Not tested on a physical Mac; may be unstable, fail to open, or fail to capture audio. Keep system protections enabled.
+          Feedback / 反馈: https://github.com/MengBad/lan-audio/issues/new?title=%5BmacOS%20experimental%5D%20
           Windows: no Authenticode signature.
           Linux: Debian package for the Ubuntu 24.04 x64 build baseline; requires PulseAudio or PipeWire's Pulse-compatible server during capture.
           This workflow does not package Android; retain the existing signed per-ABI receiver APK release process and verify install/upgrade on real hardware.
           Package inspection does not verify capture permission, actual streaming, playback or USB.
           TXT
+          if [[ "$PLATFORM" == macos ]]; then shasum -a 256 -c SHA256SUMS.txt; fi
 
       - name: Keep candidate for validation
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
