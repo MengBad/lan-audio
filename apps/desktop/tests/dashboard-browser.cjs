@@ -35,9 +35,15 @@ async function check() {
           capture_device_name: '<b>Fixture only</b>' },
         logs: ['[0] Fixture diagnostic event'],
       });
-      window.__TAURI__ = { core: { invoke: async command => {
+      window.__TAURI__ = { core: { invoke: async (command, payload) => {
         fixture.calls.push(command);
         if (command === 'get_desktop_snapshot') return snapshot();
+        if (command === 'issue_report_context') return ['Windows sender', '2.0.1'];
+        if (command === 'open_issue_report') {
+          fixture.issuePayload = payload;
+          if (fixture.failIssue) throw Error('Fixture opener failed');
+          return;
+        }
         if (command === 'list_adb_devices') return [];
         if (command === 'get_connection_qr_svg') {
           // Deliberately not a scannable code: this fixture never connects.
@@ -59,6 +65,24 @@ async function check() {
     assert.equal(await page.locator('#settingsDetails').getAttribute('open'), null);
     assert.equal(await page.locator('#logPane').textContent(), '');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    const report = page.getByRole('button', { name: 'Report a problem' });
+    const preview = page.getByRole('dialog', { name: 'Preview public issue' });
+    await report.click();
+    assert.match(await preview.innerText(), /Windows sender · v2.0.1/);
+    assert.doesNotMatch(await preview.innerText(), /192\.0\.2\.42|Fixture diagnostic event/);
+    await preview.getByLabel('Issue category').selectOption('AUDIO');
+    await preview.getByRole('button', { name: 'Cancel' }).click();
+    assert.equal(await preview.isHidden(), true);
+    assert.equal(await page.evaluate(() => fixture.issuePayload), undefined);
+    await report.click();
+    await preview.getByLabel('Issue category').selectOption('DISCOVERY');
+    await page.evaluate(() => { fixture.failIssue = true; });
+    await preview.getByRole('button', { name: 'Continue to GitHub' }).click();
+    await preview.getByRole('alert').waitFor();
+    await page.evaluate(() => { fixture.failIssue = false; });
+    await preview.getByRole('button', { name: 'Continue to GitHub' }).click();
+    await preview.waitFor({ state: 'hidden' });
+    assert.deepEqual(await page.evaluate(() => fixture.issuePayload), { category: 'DISCOVERY' });
     const primary = page.getByRole('button', { name: 'Start Streaming' });
     assert.equal(await primary.isEnabled(), true);
     if (process.env.LAN_AUDIO_SCREENSHOT) {

@@ -234,6 +234,32 @@ class MainActivity : FlutterActivity() {
                                 }
                             }
                         }
+                        "getIssueReportOsVersion" -> {
+                            val version = Build.VERSION.RELEASE
+                                .takeIf { Regex("[0-9]{1,3}(\\.[0-9]{1,3}){0,2}").matches(it) }
+                            result.success(version?.let { "Android $it (API ${Build.VERSION.SDK_INT})" }
+                                ?: "Android API ${Build.VERSION.SDK_INT}")
+                        }
+                        "openIssueReportDraft" -> {
+                            val uri = call.argument<String>("url")?.let(Uri::parse)
+                            val allowed = uri != null &&
+                                uri.scheme == "https" &&
+                                uri.encodedAuthority == "github.com" &&
+                                uri.encodedPath == "/MengBad/lan-audio/issues/new" &&
+                                uri.fragment == null
+                            if (!allowed || uri == null) {
+                                result.success(false)
+                            } else {
+                                try {
+                                    startActivity(Intent(Intent.ACTION_VIEW, uri))
+                                    result.success(true)
+                                } catch (_: android.content.ActivityNotFoundException) {
+                                    result.success(false)
+                                } catch (_: SecurityException) {
+                                    result.success(false)
+                                }
+                            }
+                        }
                         "openExternalUrl" -> {
                             val args = call.arguments as? Map<*, *> ?: emptyMap<String, Any?>()
                             val url = (args["url"] as? String).orEmpty().trim()

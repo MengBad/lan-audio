@@ -5,6 +5,7 @@ import '../../widgets/capsule_button.dart';
 import '../audio_console_theme.dart';
 import '../../../main.dart' show AppThemeMode, kAppVersion;
 import '../mic_status_widget.dart';
+import '../widgets/quick_issue_report.dart';
 
 /// Settings tab page (index 2) with grouped card layout.
 ///
@@ -729,6 +730,8 @@ class SettingsPage extends StatelessWidget {
             style: AudioConsoleType.monoMeta(color: AudioConsoleColors.text2),
           ),
         ),
+
+        QuickIssueReportTile(isZh: isZh, appVersion: kAppVersion),
 
         // ── Expandable debug info card ──
         _buildDebugInfoCard(),
