@@ -683,7 +683,7 @@ class SettingsPage extends StatelessWidget {
         // ── Check update button ──
         Center(
           child: updateCheckRunning
-              ? const SizedBox(
+              ? SizedBox(
                   width: 24,
                   height: 24,
                   child: CircularProgressIndicator(

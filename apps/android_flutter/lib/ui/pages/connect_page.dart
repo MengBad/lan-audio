@@ -86,7 +86,7 @@ class ConnectPage extends StatelessWidget {
                       children: [
                         Icon(
                           Icons.hub_outlined,
-                          color: tokens.primary,
+                          color: tokens.accent,
                           size: 27,
                         ),
                         const SizedBox(height: 10),
@@ -180,7 +180,7 @@ class ConnectPage extends StatelessWidget {
           children: [
             Icon(
               isConnecting ? Icons.sync : Icons.check_circle_outline,
-              color: tokens.primary,
+              color: tokens.accent,
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -226,7 +226,7 @@ class ConnectPage extends StatelessWidget {
                 children: [
                   Icon(
                     scanning ? Icons.radar : Icons.wifi_find,
-                    color: tokens.primary,
+                    color: tokens.accent,
                   ),
                   const SizedBox(height: 8),
                   Text(
@@ -295,7 +295,7 @@ class ConnectPage extends StatelessWidget {
             label: Text(_t('刷新局域网发现', 'Refresh LAN discovery')),
             style: OutlinedButton.styleFrom(
               minimumSize: const Size(48, 48),
-              foregroundColor: tokens.primary,
+              foregroundColor: tokens.accent,
               side: BorderSide(color: tokens.borderStrong),
             ),
           ),
@@ -499,7 +499,7 @@ class _Panel extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(shape.cardRadius),
-        color: highlighted ? tokens.soft : tokens.surface,
+        color: highlighted ? tokens.soft[1] : tokens.surface,
         border: Border.all(color: tokens.border, width: shape.cardBorder),
       ),
       child: Padding(padding: const EdgeInsets.all(16), child: child),
@@ -536,12 +536,12 @@ class _SenderRow extends StatelessWidget {
       button: onTap != null,
       selected: selected,
       child: Material(
-        color: selected ? tokens.soft : tokens.surface,
+        color: selected ? tokens.soft.last : tokens.surface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(shape.cardRadius),
           side: BorderSide(
             width: selected ? 2 : shape.cardBorder,
-            color: selected ? tokens.primary : tokens.border,
+            color: selected ? tokens.accent : tokens.border,
           ),
         ),
         clipBehavior: Clip.antiAlias,
@@ -554,7 +554,7 @@ class _SenderRow extends StatelessWidget {
               child: Row(
                 children: [
                   ExcludeSemantics(
-                    child: Icon(icon, color: tokens.primary, size: 23),
+                    child: Icon(icon, color: tokens.accent, size: 23),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -590,7 +590,7 @@ class _SenderRow extends StatelessWidget {
                     ExcludeSemantics(
                       child: Icon(
                         Icons.check_circle,
-                        color: tokens.primary,
+                        color: tokens.accent,
                         size: 19,
                       ),
                     ),
