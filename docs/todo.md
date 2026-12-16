@@ -2,7 +2,7 @@
 
 ## Release State
 
-- Current version (short version): `2.0.0`
+- Current version (short version): `2.0.1`
 - Candidate state: unreleased; platform and device acceptance pending
 - Latest release: `v1.23`
 - Release gate for v1.23: `allow_release` (historical; does not apply to v2.0.0)

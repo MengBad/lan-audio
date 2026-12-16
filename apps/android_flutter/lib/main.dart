@@ -22,7 +22,7 @@ import 'ui/pages/settings_page.dart';
 import 'ui/tokens/lan_themes.dart';
 import 'ui/widgets/mode_selector_widget.dart';
 
-const String kAppVersion = '2.0.0';
+const String kAppVersion = '2.0.1';
 const String kUiBuildTag = 'UI build: lan-themes-v$kAppVersion';
 const bool kUseBackgroundPlaybackService = true;
 

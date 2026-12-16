@@ -6,9 +6,9 @@ See the [2.0 architecture, UX and measurement milestones](vnext_2_0.md). The
 local preview is not a release, and the current protocol defaults and rollback
 remain intact.
 
-## Current Position (v2.0.0)
+## Current Position (v2.0.1)
 
-- Current version (short version): `2.0.0`
+- Current version (short version): `2.0.1`
 - Candidate state: unreleased; platform and device acceptance pending
 - Latest release: `v1.23`
 - Default runtime path: `windows_loopback + v2_header + opus`
