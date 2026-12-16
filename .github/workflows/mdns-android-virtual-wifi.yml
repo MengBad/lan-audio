@@ -1,0 +1,52 @@
+name: Android virtual Wi-Fi mDNS
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'apps/android_flutter/**'
+      - 'scripts/mdns-android/**'
+      - 'scripts/check_mdns_android_wifi.sh'
+      - '.github/workflows/mdns-android-virtual-wifi.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  android-mdns:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.41.6
+          cache: true
+      - name: Install shared-WiFi-capable emulator tooling
+        run: |
+          sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y --no-install-recommends libpulse0
+          sudo chown "$USER" /dev/kvm
+          sudo chmod u+rw /dev/kvm
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK required}}"
+          "$sdk_root/cmdline-tools/latest/bin/sdkmanager" "emulator" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "system-images;android-34;google_apis;x86_64"
+          bash scripts/check_mdns_android_wifi.sh --check-runner
+      - name: Build actual receiver
+        working-directory: apps/android_flutter
+        run: flutter build apk --debug --target-platform android-x64
+      - name: Discover and auto-connect over shared virtual Wi-Fi
+        run: bash scripts/check_mdns_android_wifi.sh apps/android_flutter/build/app/outputs/flutter-apk/app-debug.apk
+      - name: Collect emulator logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mdns-android-emulator-logs
+          path: mdns-android-logs
+          if-no-files-found: ignore
