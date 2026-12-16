@@ -51,6 +51,7 @@ class SettingsPage extends StatelessWidget {
     required this.lang,
     required this.onLangChanged,
     required this.themeMode,
+    this.consoleThemeMode = AppThemeMode.console,
     required this.onThemeModeChanged,
     required this.onOpenPowerSavingGuide,
     required this.onCheckUpdate,
@@ -105,6 +106,7 @@ class SettingsPage extends StatelessWidget {
   final ValueChanged<String> onLangChanged;
   // ── Theme (UI spec §10 decision ③) ──
   final AppThemeMode themeMode;
+  final AppThemeMode consoleThemeMode;
   final ValueChanged<AppThemeMode> onThemeModeChanged;
   final VoidCallback onOpenPowerSavingGuide;
   final VoidCallback onCheckUpdate;
@@ -619,14 +621,18 @@ class SettingsPage extends StatelessWidget {
         LanThemePicker(
           isZh: isZh,
           selected: themeMode.id,
-          consoleBrightness: themeMode.canonical == AppThemeMode.consoleLight
-              ? Brightness.light
-              : Brightness.dark,
+          consoleBrightness: switch (consoleThemeMode.materialMode) {
+            ThemeMode.light => Brightness.light,
+            ThemeMode.dark => Brightness.dark,
+            ThemeMode.system => MediaQuery.platformBrightnessOf(context),
+          },
+          followsSystem: consoleThemeMode.canonical == AppThemeMode.consoleSystem,
+          onFollowSystem: () => onThemeModeChanged(AppThemeMode.consoleSystem),
           onSelected: (id) {
             if (id == themeMode.id) return;
             onThemeModeChanged(id == LanThemeId.island
                 ? AppThemeMode.island
-                : AppThemeMode.console);
+                : consoleThemeMode);
           },
           onConsoleBrightnessChanged: (brightness) => onThemeModeChanged(
             brightness == Brightness.dark

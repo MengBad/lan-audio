@@ -9,6 +9,10 @@ on:
       - '.cargo/**'
       - '.github/workflows/build-android.yml'
       - 'scripts/check_android_split_apk.sh'
+      - 'scripts/android_version_code.py'
+      - 'scripts/test_android_version_code.py'
+      - 'scripts/test_android_release_upgrade.sh'
+      - 'VERSION'
       - 'scripts/test_android_emulator_playback.sh'
       - 'crates/lan_audio_protocol/**'
       - 'crates/lan_audio_server/**'
@@ -20,6 +24,10 @@ on:
       - '.cargo/**'
       - '.github/workflows/build-android.yml'
       - 'scripts/check_android_split_apk.sh'
+      - 'scripts/android_version_code.py'
+      - 'scripts/test_android_version_code.py'
+      - 'scripts/test_android_release_upgrade.sh'
+      - 'VERSION'
       - 'scripts/test_android_emulator_playback.sh'
       - 'crates/lan_audio_protocol/**'
       - 'crates/lan_audio_server/**'
@@ -77,6 +85,9 @@ jobs:
 
       - name: Flutter Test
         run: flutter test --no-pub
+
+      - name: Check Android base and split version codes
+        run: python3 -m unittest discover -s ../../scripts -p test_android_version_code.py
 
       - name: Render verified Android UI evidence
         env:

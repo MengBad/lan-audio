@@ -10,6 +10,8 @@ class LanThemePicker extends StatelessWidget {
     required this.consoleBrightness,
     required this.onSelected,
     required this.onConsoleBrightnessChanged,
+    this.followsSystem = false,
+    this.onFollowSystem,
   });
 
   final bool isZh;
@@ -17,6 +19,8 @@ class LanThemePicker extends StatelessWidget {
   final Brightness consoleBrightness;
   final ValueChanged<LanThemeId> onSelected;
   final ValueChanged<Brightness> onConsoleBrightnessChanged;
+  final bool followsSystem;
+  final VoidCallback? onFollowSystem;
 
   String _tr(String zh, String en) => isZh ? zh : en;
 
@@ -80,15 +84,22 @@ class LanThemePicker extends StatelessWidget {
               ChoiceChip(
                 key: const Key('settings_console_light'),
                 label: Text(_tr('浅色', 'Light')),
-                selected: consoleBrightness == Brightness.light,
+                selected: !followsSystem && consoleBrightness == Brightness.light,
                 onSelected: (_) => onConsoleBrightnessChanged(Brightness.light),
               ),
               ChoiceChip(
                 key: const Key('settings_console_dark'),
                 label: Text(_tr('深色', 'Dark')),
-                selected: consoleBrightness == Brightness.dark,
+                selected: !followsSystem && consoleBrightness == Brightness.dark,
                 onSelected: (_) => onConsoleBrightnessChanged(Brightness.dark),
               ),
+              if (onFollowSystem != null)
+                ChoiceChip(
+                  key: const Key('settings_console_system'),
+                  label: Text(_tr('跟随系统', 'Follow system')),
+                  selected: followsSystem,
+                  onSelected: (_) => onFollowSystem?.call(),
+                ),
             ],
           ),
         ],

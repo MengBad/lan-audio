@@ -17,6 +17,7 @@ void main() {
       app.AppThemeMode.island,
       app.AppThemeMode.console,
       app.AppThemeMode.consoleLight,
+      app.AppThemeMode.consoleSystem,
     ]) {
       expect(app.ThemeStore.decode(app.ThemeStore.encode(mode)), mode);
     }
@@ -34,9 +35,76 @@ void main() {
     addTearDown(() => messenger.setMockMethodCallHandler(chan, null));
     await app.main();
     await tester.pump();
-    final theme = tester.widget<MaterialApp>(find.byType(MaterialApp)).theme!;
+    final theme = Theme.of(tester.element(find.byType(app.MainShell)));
     expect(theme.extension<LanTokens>(), same(LanTokens.console));
     expect(theme.brightness, Brightness.dark);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  test('remembers console preference even when Island is selected', () {
+    final raw = app.ThemeStore.encode(
+      app.AppThemeMode.island,
+      console: app.AppThemeMode.consoleLight,
+    );
+    final restored = app.ThemeStore.preference(raw);
+    expect(restored.selected, app.AppThemeMode.island);
+    expect(restored.console, app.AppThemeMode.consoleLight);
+    expect(app.ThemeStore.preference('"island/console-system"').console,
+        app.AppThemeMode.consoleSystem);
+  });
+
+  testWidgets('Console follows device brightness but explicit day does not', (tester) async {
+    final dispatcher = tester.binding.platformDispatcher;
+    addTearDown(dispatcher.clearPlatformBrightnessTestValue);
+    dispatcher.platformBrightnessTestValue = Brightness.light;
+    await tester.pumpWidget(const app.LanAudioApp(
+      key: ValueKey('system'),
+      initialTheme: app.AppThemeMode.consoleSystem,
+    ));
+    await tester.pump();
+    ThemeData effective() => Theme.of(tester.element(find.byType(app.MainShell)));
+    expect(effective().extension<LanTokens>(), same(LanTokens.light));
+    dispatcher.platformBrightnessTestValue = Brightness.dark;
+    await tester.pump();
+    expect(effective().extension<LanTokens>(), same(LanTokens.console));
+    await tester.pumpWidget(const app.LanAudioApp(
+      key: ValueKey('manual-light'),
+      initialTheme: app.AppThemeMode.consoleLight,
+    ));
+    await tester.pump();
+    expect(effective().extension<LanTokens>(), same(LanTokens.light));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('switching to Island and restarting preserves Console day', (tester) async {
+    const channel = MethodChannel('lan_audio/platform');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    var persisted = '"console"';
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getThemeMode') return persisted;
+      if (call.method == 'setThemeMode') {
+        persisted = (call.arguments as Map<Object?, Object?>)['json']! as String;
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await app.main();
+    await tester.pump();
+    app.MainShell shell() => tester.widget(find.byType(app.MainShell));
+    shell().onThemeModeChanged(app.AppThemeMode.consoleLight);
+    await tester.pump();
+    shell().onThemeModeChanged(app.AppThemeMode.island);
+    await tester.pump();
+    expect(persisted, '"island/console-light"');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await app.main();
+    await tester.pump();
+    expect(shell().themeMode, app.AppThemeMode.island);
+    expect(shell().consoleThemeMode, app.AppThemeMode.consoleLight);
+    shell().onThemeModeChanged(shell().consoleThemeMode);
+    await tester.pump();
+    final theme = Theme.of(tester.element(find.byType(app.MainShell)));
+    expect(theme.extension<LanTokens>(), same(LanTokens.light));
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

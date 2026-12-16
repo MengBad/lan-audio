@@ -8,7 +8,7 @@ enum LanThemeId {
   console;
 
   static LanThemeId fromWire(String? value) => switch (value?.trim()) {
-    'dark' || 'console' || 'console-light' || 'console-dark' => console,
+    'dark' || 'console' || 'console-light' || 'console-dark' || 'console-system' => console,
     _ => island,
   };
 

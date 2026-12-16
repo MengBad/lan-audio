@@ -79,7 +79,22 @@ async function check() {
     await page.reload();
     await verifyHeading('Ready to send audio');
     assert.equal(await themeId(), 'console');
-    for (const [old, expected] of [['dark','console'], ['light','island'], ['auto','island'], ['bad','island']]) {
+    await page.selectOption('#themeToggle', 'system');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.waitForFunction(() => document.documentElement.dataset.theme === 'console');
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.waitForFunction(() => document.documentElement.dataset.theme === 'island');
+    await page.selectOption('#themeToggle', 'console');
+    assert.equal(await themeId(), 'console');
+    await page.reload();
+    await verifyHeading('Ready to send audio');
+    assert.equal(await themeId(), 'console');
+    await page.selectOption('#themeToggle', 'system');
+    await page.reload();
+    await verifyHeading('Ready to send audio');
+    assert.equal(await page.locator('#themeToggle').inputValue(), 'system');
+    assert.equal(await themeId(), 'island');
+    for (const [old, expected] of [['dark','console'], ['light','island'], ['auto','island'], ['system','island'], ['bad','island']]) {
       await page.evaluate(value => localStorage.setItem('lan_audio_theme', value), old);
       await page.reload();
       await verifyHeading('Ready to send audio');

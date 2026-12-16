@@ -30,18 +30,22 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // Wait before building any app UI so a saved Console Dark does not flash
   // the default Island palette. Native splash remains visible while loading.
-  runApp(LanAudioApp(initialTheme: await _readThemeMode()));
+  final initial = await _readThemeMode();
+  runApp(LanAudioApp(
+    initialTheme: initial.selected,
+    initialConsoleTheme: initial.console,
+  ));
 }
 
 const _appThemeChannel = MethodChannel('lan_audio/platform');
 
-Future<AppThemeMode> _readThemeMode() async {
+Future<ThemePreference> _readThemeMode() async {
   try {
     final raw = await _appThemeChannel.invokeMethod<String>('getThemeMode')
         .timeout(const Duration(seconds: 2));
-    return ThemeStore.decode(raw ?? '');
+    return ThemeStore.preference(raw ?? '');
   } catch (_) {
-    return AppThemeMode.island;
+    return const ThemePreference(AppThemeMode.island, AppThemeMode.console);
   }
 }
 
@@ -49,6 +53,7 @@ enum AppThemeMode {
   island,
   console,
   consoleLight,
+  consoleSystem,
   // Keep source compatibility for existing programmatic callers.
   system,
   light,
@@ -56,6 +61,7 @@ enum AppThemeMode {
 
   static AppThemeMode fromWire(String? value) => switch (value?.trim()) {
         'console-light' => consoleLight,
+        'console-system' => consoleSystem,
         'console' || 'console-dark' || 'dark' => console,
         _ => island,
       };
@@ -69,31 +75,74 @@ enum AppThemeMode {
   LanThemeId get id =>
       canonical == island ? LanThemeId.island : LanThemeId.console;
 
+  ThemeMode get materialMode => switch (canonical) {
+        consoleSystem => ThemeMode.system,
+        console => ThemeMode.dark,
+        _ => ThemeMode.light,
+      };
+
   String toWire() => switch (canonical) {
         consoleLight => 'console-light',
+        consoleSystem => 'console-system',
         console => 'console',
         _ => 'island',
       };
 }
 
-class ThemeStore {
-  static String encode(AppThemeMode mode) => jsonEncode(mode.toWire());
+class ThemePreference {
+  const ThemePreference(this.selected, this.console);
+  final AppThemeMode selected;
+  final AppThemeMode console;
+}
 
-  static AppThemeMode decode(String raw) {
+class ThemeStore {
+  static String encode(
+    AppThemeMode mode, {
+    AppThemeMode console = AppThemeMode.console,
+  }) {
+    final selected = mode.canonical;
+    if (selected == AppThemeMode.island) {
+      return jsonEncode(switch (console.canonical) {
+        AppThemeMode.consoleLight => 'island/console-light',
+        AppThemeMode.consoleSystem => 'island/console-system',
+        _ => 'island',
+      });
+    }
+    return jsonEncode(selected.toWire());
+  }
+
+  static AppThemeMode decode(String raw) => preference(raw).selected;
+
+  static ThemePreference preference(String raw) {
+    String? wire;
     try {
       final decoded = jsonDecode(raw);
-      return AppThemeMode.fromWire(decoded is String ? decoded : null);
+      if (decoded is String) wire = decoded;
     } on FormatException {
-      // Older native/preview clients may have stored a plain string.
-      return AppThemeMode.fromWire(raw);
+      wire = raw;
     }
+    final stored = wire?.trim();
+    final selected = AppThemeMode.fromWire(stored);
+    final console = selected != AppThemeMode.island
+        ? selected
+        : switch (stored) {
+            'island/console-light' => AppThemeMode.consoleLight,
+            'island/console-system' => AppThemeMode.consoleSystem,
+            _ => AppThemeMode.console,
+          };
+    return ThemePreference(selected, console);
   }
 }
 
 class LanAudioApp extends StatefulWidget {
-  const LanAudioApp({super.key, this.initialTheme = AppThemeMode.island});
+  const LanAudioApp({
+    super.key,
+    this.initialTheme = AppThemeMode.island,
+    this.initialConsoleTheme = AppThemeMode.console,
+  });
 
   final AppThemeMode initialTheme;
+  final AppThemeMode initialConsoleTheme;
 
   @override
   State<LanAudioApp> createState() => _LanAudioAppState();
@@ -101,33 +150,42 @@ class LanAudioApp extends StatefulWidget {
 
 class _LanAudioAppState extends State<LanAudioApp> {
   late AppThemeMode _themeMode = widget.initialTheme.canonical;
+  late AppThemeMode _consoleThemeMode = _themeMode.id == LanThemeId.console
+      ? _themeMode
+      : widget.initialConsoleTheme.canonical;
+  Future<void> _themeWrite = Future<void>.value();
 
   Future<void> _setThemeMode(AppThemeMode mode) async {
     final choice = mode.canonical;
     if (_themeMode == choice) return;
-    setState(() => _themeMode = choice);
-    try {
-      await _appThemeChannel.invokeMethod('setThemeMode', {
-        'json': ThemeStore.encode(choice),
-      });
-    } catch (_) {
-      // Optional native persistence does not prevent in-memory selection.
-    }
+    setState(() {
+      _themeMode = choice;
+      if (choice.id == LanThemeId.console) _consoleThemeMode = choice;
+    });
+    final encoded = ThemeStore.encode(choice, console: _consoleThemeMode);
+    // Serialize rapid taps so an old native response cannot win a later write.
+    _themeWrite = _themeWrite.then((_) async {
+      try {
+        await _appThemeChannel.invokeMethod('setThemeMode', {'json': encoded})
+            .timeout(const Duration(seconds: 2));
+      } catch (_) {
+        // Native persistence is optional; keep the latest UI selection.
+      }
+    });
+    await _themeWrite;
   }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'LAN Audio',
-      theme: buildLanTheme(
-        _themeMode.id,
-        consoleBrightness: _themeMode == AppThemeMode.consoleLight
-            ? Brightness.light
-            : Brightness.dark,
-      ),
+      theme: buildLanTheme(_themeMode.id, consoleBrightness: Brightness.light),
+      darkTheme: buildLanTheme(_themeMode.id, consoleBrightness: Brightness.dark),
+      themeMode: _themeMode.materialMode,
       themeAnimationDuration: Duration.zero,
       home: MainShell(
         themeMode: _themeMode,
+        consoleThemeMode: _consoleThemeMode,
         onThemeModeChanged: _setThemeMode,
       ),
       routes: {
@@ -263,10 +321,12 @@ class MainShell extends StatefulWidget {
   const MainShell({
     super.key,
     required this.themeMode,
+    this.consoleThemeMode = AppThemeMode.console,
     required this.onThemeModeChanged,
   });
 
   final AppThemeMode themeMode;
+  final AppThemeMode consoleThemeMode;
   final ValueChanged<AppThemeMode> onThemeModeChanged;
 
   @override
@@ -2131,6 +2191,7 @@ class _MainShellState extends State<MainShell> {
                 onLangChanged: (l) =>
                     setState(() => _lang = l == 'zh' ? AppLang.zh : AppLang.en),
                 themeMode: widget.themeMode,
+                consoleThemeMode: widget.consoleThemeMode,
                 onThemeModeChanged: widget.onThemeModeChanged,
                 onOpenPowerSavingGuide: _openPowerSavingGuide,
                 onCheckUpdate: () => _checkForUpdate(
