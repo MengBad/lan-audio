@@ -14,7 +14,7 @@ resolver = "2"
 [workspace.package]
 edition = "2021"
 license = "MIT"
-version = "1.23.0"
+version = "2.0.0"
 authors = ["LAN Audio MVP Team"]
 
 [workspace.dependencies]
@@ -22,7 +22,7 @@ anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "net", "time", "signal"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "net", "time", "signal", "process", "io-util"] }
 tokio-tungstenite = "0.23"
 futures-util = "0.3"
 uuid = { version = "1", features = ["v4", "serde"] }

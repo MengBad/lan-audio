@@ -50,7 +50,8 @@ class _LatencyChartWidgetState extends State<LatencyChartWidget> {
   @override
   void initState() {
     super.initState();
-    _maxSamples = (widget.windowSeconds * 1000) ~/
+    _maxSamples =
+        (widget.windowSeconds * 1000) ~/
         widget.refreshInterval.inMilliseconds.clamp(1, 5000);
     _current = <double>[];
     _timer = Timer.periodic(widget.refreshInterval, (_) => _sample());
@@ -81,12 +82,10 @@ class _LatencyChartWidgetState extends State<LatencyChartWidget> {
 
   @override
   Widget build(BuildContext context) {
-    final currentText = _lastCurrent > 0
-        ? '${_lastCurrent.round()}ms'
-        : '--';
+    final currentText = _lastCurrent > 0 ? '${_lastCurrent.round()}ms' : '--';
 
     return Container(
-      height: widget.height,
+      constraints: BoxConstraints(minHeight: widget.height),
       decoration: BoxDecoration(
         color: AudioConsoleColors.bg2,
         borderRadius: BorderRadius.circular(8),
@@ -94,36 +93,34 @@ class _LatencyChartWidgetState extends State<LatencyChartWidget> {
       ),
       padding: const EdgeInsets.fromLTRB(6, 8, 10, 6),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          // Wrap instead of shrinking accessibility-scaled text to fit.
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 10,
+            runSpacing: 4,
             children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    tr('延迟', 'Latency'),
-                    style: AudioConsoleType.caption(
-                      color: AudioConsoleColors.text2,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  _LegendDot(
-                    color: AudioConsoleColors.teal,
-                    label: tr('当前', 'Now'),
-                  ),
-                  const SizedBox(width: 10),
-                  _LegendDot(
-                    color: AudioConsoleColors.info,
-                    label: tr('基线', 'Base'),
-                    dashed: true,
-                  ),
-                ],
+              Text(
+                tr('延迟', 'Latency'),
+                style: AudioConsoleType.caption(
+                  color: AudioConsoleColors.text2,
+                ),
+              ),
+              _LegendDot(
+                color: AudioConsoleColors.teal,
+                label: tr('当前', 'Now'),
+              ),
+              _LegendDot(
+                color: AudioConsoleColors.info,
+                label: tr('基线', 'Base'),
+                dashed: true,
               ),
               Text(
                 currentText,
-                style: TextStyle(
+                style: const TextStyle(
                   fontFamily: AudioConsoleType.monoFamily,
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
@@ -133,14 +130,16 @@ class _LatencyChartWidgetState extends State<LatencyChartWidget> {
             ],
           ),
           const SizedBox(height: 4),
-          Expanded(
+          SizedBox(
+            height: (widget.height - 36)
+                .clamp(24.0, double.infinity)
+                .toDouble(),
             child: CustomPaint(
               painter: _LatencyAreaPainter(
                 current: List<double>.unmodifiable(_current),
                 baseline: _lastBaseline,
                 maxSamples: _maxSamples,
               ),
-              size: Size.infinite,
             ),
           ),
         ],
@@ -178,10 +177,7 @@ class _LegendDot extends StatelessWidget {
               color: color,
               shape: BoxShape.circle,
               boxShadow: [
-                BoxShadow(
-                  color: color.withValues(alpha: 0.5),
-                  blurRadius: 3,
-                ),
+                BoxShadow(color: color.withValues(alpha: 0.5), blurRadius: 3),
               ],
             ),
           ),
@@ -209,8 +205,16 @@ class _DashLinePainter extends CustomPainter {
       ..color = color
       ..strokeWidth = 1.5
       ..strokeCap = StrokeCap.round;
-    canvas.drawLine(Offset(0, size.height / 2), Offset(3, size.height / 2), paint);
-    canvas.drawLine(Offset(5.5, size.height / 2), Offset(size.width, size.height / 2), paint);
+    canvas.drawLine(
+      Offset(0, size.height / 2),
+      Offset(3, size.height / 2),
+      paint,
+    );
+    canvas.drawLine(
+      Offset(5.5, size.height / 2),
+      Offset(size.width, size.height / 2),
+      paint,
+    );
   }
 
   @override
@@ -377,11 +381,7 @@ class _LatencyAreaPainter extends CustomPainter {
     // Draw a small dot at the latest point.
     if (points.isNotEmpty) {
       final last = points.last;
-      canvas.drawCircle(
-        last,
-        2.5,
-        Paint()..color = currentColor,
-      );
+      canvas.drawCircle(last, 2.5, Paint()..color = currentColor);
       canvas.drawCircle(
         last,
         2.5,
@@ -427,7 +427,6 @@ class _LatencyAreaPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _LatencyAreaPainter oldDelegate) {
-    return oldDelegate.current != current ||
-        oldDelegate.baseline != baseline;
+    return oldDelegate.current != current || oldDelegate.baseline != baseline;
   }
 }

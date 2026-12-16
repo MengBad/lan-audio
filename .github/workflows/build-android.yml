@@ -8,15 +8,32 @@ on:
       - 'apps/android_flutter/**'
       - '.cargo/**'
       - '.github/workflows/build-android.yml'
+      - 'scripts/check_android_split_apk.sh'
+      - 'scripts/test_android_emulator_playback.sh'
+      - 'crates/lan_audio_protocol/**'
+      - 'crates/lan_audio_server/**'
+      - 'Cargo.lock'
+      - 'Cargo.toml'
   pull_request:
     paths:
       - 'apps/android_flutter/**'
       - '.cargo/**'
       - '.github/workflows/build-android.yml'
+      - 'scripts/check_android_split_apk.sh'
+      - 'scripts/test_android_emulator_playback.sh'
+      - 'crates/lan_audio_protocol/**'
+      - 'crates/lan_audio_server/**'
+      - 'Cargo.lock'
+      - 'Cargo.toml'
+
+permissions:
+  contents: read
 
 jobs:
   android-apk:
     runs-on: ubuntu-latest
+    outputs:
+      major: ${{ steps.version.outputs.major }}
     defaults:
       run:
         working-directory: apps/android_flutter
@@ -38,6 +55,13 @@ jobs:
           flutter-version: 3.41.6
           cache: true
 
+      - name: Identify release line
+        id: version
+        run: |
+          major="$(cut -d. -f1 ../../VERSION)"
+          [[ "$major" =~ ^[0-9]+$ ]]
+          printf 'major=%s\n' "$major" >> "$GITHUB_OUTPUT"
+
       - name: Flutter Pub Get
         run: flutter pub get
 
@@ -52,6 +76,9 @@ jobs:
 
       - name: Flutter Analyze
         run: flutter analyze
+
+      - name: Flutter Test
+        run: flutter test --no-pub
 
       - name: Flutter Build Debug APK
         run: flutter build apk --debug
@@ -88,6 +115,15 @@ jobs:
             echo "lanAudio.releaseKeyPassword=$LAN_AUDIO_ANDROID_RELEASE_KEY_PASSWORD"
           } >> android/local.properties
           flutter build apk --release --split-per-abi
+          if (( MAJOR == 2 )); then
+            set -euo pipefail
+            aapt="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+            test -x "$aapt"
+            for abi in armeabi-v7a arm64-v8a x86_64; do
+              bash ../../scripts/check_android_split_apk.sh "$aapt" \
+                "build/app/outputs/flutter-apk/app-$abi-release.apk" "$abi" "$SHORT_VERSION" "$VERSION_CODE"
+            done
+          fi
 
       - name: Upload Release APK Artifacts
         uses: actions/upload-artifact@v4
@@ -95,3 +131,63 @@ jobs:
           name: android-release-apks
           path: apps/android_flutter/build/app/outputs/flutter-apk/*-release.apk
           if-no-files-found: error
+
+  emulator-playback:
+    needs: android-apk
+    if: needs.android-apk.outputs.major == '2'
+    name: Install Android app and play audio over virtual ADB
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - name: Download the Android debug APK built for this commit
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: android-debug-apk
+          path: ${{ runner.temp }}/lan-audio-apk
+      - name: Build the native Linux sender
+        run: |
+          sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources \
+            -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y --no-install-recommends build-essential cmake pkg-config libpulse-dev pulseaudio pulseaudio-utils
+          rustup toolchain install stable --profile minimal
+          cargo +stable build --locked -p lan_audio_server --bin desktop_headless
+      - name: Enable hardware acceleration on hosted runner
+        run: |
+          test -c /dev/kvm
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Provide an isolated PulseAudio sink for the emulator
+        run: |
+          p="$(mktemp -d "$RUNNER_TEMP/emulator-pulse.XXXXXX")"
+          printf '%s\n' "load-module module-native-protocol-unix socket=$p/native" \
+            "load-module module-null-sink sink_name=emulator_audio rate=48000 channels=2" \
+            "set-default-sink emulator_audio" > "$p/emulator.pa"
+          pulseaudio -nF "$p/emulator.pa" --daemonize=yes --exit-idle-time=-1 --use-pid-file=no \
+            --log-target="file:$p/pulse.log"
+          PULSE_SERVER="unix:$p/native" pactl get-default-sink | grep -Fx emulator_audio
+          printf 'PULSE_SERVER=unix:%s/native\nPULSE_SINK=emulator_audio\n' "$p" >> "$GITHUB_ENV"
+      - name: Boot emulator and run the app
+        uses: ReactiveCircus/android-emulator-runner@1dcd0090116d15e7c562f8db72807de5e036a4ed # v2.34.0
+        env:
+          LAN_AUDIO_TEST_APK: ${{ runner.temp }}/lan-audio-apk/app-debug.apk
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim
+          script: bash scripts/test_android_emulator_playback.sh
+      - name: Preserve emulator test logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: v2-emulator-playback-logs
+          path: artifacts/emulator-test/
+          if-no-files-found: ignore

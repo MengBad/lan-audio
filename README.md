@@ -1,7 +1,7 @@
 <p align="center">
   <h1 align="center">LAN Audio</h1>
   <p align="center">
-    Stream Windows PC audio to Android phones over Wi-Fi or USB.<br/>
+    Stream system audio from Windows or Linux to Android over Wi-Fi or USB.<br/>
     Turn any Android device into a wireless speaker.
   </p>
 </p>
@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://github.com/MengBad/lan-audio/releases"><img alt="Release" src="https://img.shields.io/github/v/release/MengBad/lan-audio?color=6366f1" /></a>
   <a href="https://github.com/MengBad/lan-audio/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/github/license/MengBad/lan-audio?color=22c55e" /></a>
-  <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20Android-8b5cf6" />
+  <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20Android-8b5cf6" />
 </p>
 
 <p align="center">
@@ -21,11 +21,13 @@
 
 ---
 
-Current version: `1.23`
+Current version: `2.0.0`
+
+The latest stable release is v1.23. [v2.0.0-rc.1](https://github.com/MengBad/lan-audio/releases/tag/v2.0.0-rc.1) is out as a preview. The planned stable v2 sender platforms are Windows and Linux; macOS remains experimental.
 
 ## Overview
 
-LAN Audio captures system audio from a Windows PC via WASAPI Loopback and streams it in real-time to Android devices on the same local network. Supports Wi-Fi and USB (adb) connections with automatic mDNS discovery.
+LAN Audio captures the desktop’s system output, not the microphone, and streams it to an Android receiver. Wi-Fi uses local-network discovery (mDNS), with manual connection available. USB uses Android Debug Bridge (ADB).
 
 **Use cases:**
 - PC speakers are weak, but your phone/tablet sounds better
@@ -37,7 +39,7 @@ LAN Audio captures system audio from a Windows PC via WASAPI Loopback and stream
 ### Audio Pipeline
 - **Opus codec** — 48kHz VBR encoding with sinc resampler for non-48kHz sources
 - **PCM16 lossless** — uncompressed fallback for maximum compatibility
-- **Four playback modes** — ultra_low_latency (≤30ms) / low_latency (~64ms) / balanced / high_quality
+- **Four playback modes** — ultra_low_latency / low_latency / balanced / high_quality
 - **5ms frame duration** — ultra-low-latency mode uses 5ms capture and transport frames for minimal pipeline delay
 - **Native 3-band EQ** — biquad peaking filter on Oboe path (60Hz / 1kHz / 10kHz) with presets
 - **Loudness normalization** — auto gain control in balanced/high_quality modes
@@ -58,43 +60,37 @@ LAN Audio captures system audio from a Windows PC via WASAPI Loopback and stream
 - **Reverse mic** — stream Android microphone back to PC (port 7878)
 - **Background playback** — ForegroundService with MediaSession, survives screen-off
 
-### Windows Desktop
-- **System tray** — left-click to show window, right-click for quick menu (volume, updates, quit)
-- **Compact UI** — Audio Console Dark theme, all controls visible without scrolling
-- **Auto-start streaming** — one-click start/stop with QR code for phone connection
-- **Safe mode** — one-click rollback to legacy path for troubleshooting
+### Desktop Sender
+- **System tray** — quick access to the window and controls; availability depends on the desktop environment
+- **Connection workspace** — see whether the sender is ready, waiting for a phone, streaming, or reconnecting
+- **Quick connection** — one-click start/stop, QR code, manual address, and USB setup
+- **Windows settings** — launch at sign-in and auto-start streaming are separate; safe mode restores the legacy path
 
 ## Quick Start
 
-### Download
+### Install
 
-**Android:** Grab the APK from [Releases](https://github.com/MengBad/lan-audio/releases). Most phones need the `arm64-v8a` build.
+The [Releases page](https://github.com/MengBad/lan-audio/releases) shows what is actually available. The table describes the **v2 candidate**, not the v1.23 downloads. Candidate packages in GitHub Actions are for validation only. They have not passed the full physical-device release matrix.
 
-**Windows:** Download the `.exe` from Releases, or build from source:
+| Role | Platform | v2 package and setup |
+| :--- | :--- | :--- |
+| Sender | Windows 10/11 x64 | Setup `.exe`; captures the Windows output device via WASAPI. |
+| Sender | Linux x64 | `.deb` built on Ubuntu 24.04. Install with `sudo apt install ./<package>.deb`. Requires an active PulseAudio or PipeWire-Pulse session and a monitor for the default audio output. |
+| Experimental (RC only) | macOS 13+ | Match the App ZIP to Apple Silicon (arm64) or Intel (x64). Unzip, move the app to Applications, and grant screen recording or system audio capture permission when macOS prompts. The RC is ad hoc signed and not notarized; no supported stable macOS installer is planned for v2.0.0. |
+| Receiver | Android 7.0+ | Install the matching APK; most physical phones use `arm64-v8a`. Android may ask you to allow installation from the app opening the APK. |
 
-```powershell
-git clone https://github.com/MengBad/lan-audio.git
-cd lan-audio
-cargo run -p lan_audio_server --bin desktop_headless -- --audio-source windows_loopback
-```
+### Connect and play
 
-### Usage
+1. **Wi-Fi:** Connect the desktop and phone to the same local network. Start the desktop sender, then use **Connect** on Android to discover the sender, scan its QR code, or enter the displayed address manually.
+2. **USB:** Install [Android platform tools](https://developer.android.com/tools/releases/platform-tools) on the desktop and make `adb` available on its PATH. Enable USB debugging on Android, use a data-capable cable, and authorize the computer on the phone. Select the authorized phone in the desktop USB panel, enable USB, and confirm the USB connection in the Android app. If the device is missing or unauthorized, check `adb devices` before retrying.
 
-1. Connect PC and phone to the same Wi-Fi network
-2. Start LAN Audio on Windows
-3. Open the app on Android — it auto-discovers the PC
-4. Tap connect and start streaming
-
-**USB mode** (more stable, no Wi-Fi needed):
-```powershell
-cargo run -p lan_audio_server --bin desktop_headless -- --transport usb --adb-serial <device-serial> --audio-source windows_loopback
-```
+Running from source? `cargo run -p lan_audio_server --bin desktop_headless -- --audio-source system_audio` selects the native backend. The macOS CLI additionally needs the bundled or separately built capture helper. See the [v2 migration and verification notes](docs/vnext_2_0.md).
 
 ## Tech Stack
 
 | Component | Technology |
 | :--- | :--- |
-| Audio capture | WASAPI Loopback (Windows) |
+| Audio capture | WASAPI (Windows), PulseAudio monitor (Linux), ScreenCaptureKit (macOS) |
 | Desktop GUI | Tauri 2 + Rust |
 | Transport | UDP data + WebSocket control, Protocol v2/v3 |
 | Codec | Opus 48kHz VBR, PCM16 |
@@ -107,7 +103,7 @@ cargo run -p lan_audio_server --bin desktop_headless -- --transport usb --adb-se
 ```
 apps/
   android_flutter/       Android client (Flutter + Kotlin Native)
-  desktop/               Windows desktop (Tauri + Rust)
+  desktop/               Desktop sender (Tauri + Rust)
 
 crates/
   lan_audio_protocol/    Protocol definitions & wire format parsing
@@ -125,7 +121,7 @@ scripts/                 Build, validation & release scripts
 - Rust 1.75+
 - Flutter 3.x
 - Android SDK + NDK (for Oboe)
-- Windows 10+
+- Platform-specific dependencies: see [v2 migration and verification notes](docs/vnext_2_0.md)
 
 ### Build & Test
 
@@ -139,7 +135,9 @@ cargo check
 cargo test -p lan_audio_protocol -p lan_audio_server
 ```
 
-### Build Release
+### Build the legacy v1 release locally
+
+The script below is the Windows/Android v1 process. The [v2 signed staging workflow](.github/workflows/vnext-release.yml) handles the cross-platform release.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\package_release.ps1 -Clean

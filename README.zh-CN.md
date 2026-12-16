@@ -1,16 +1,18 @@
-当前版本（短版本）：`1.23`
+当前版本（短版本）：`2.0.0`
+
+最新稳定版仍为 v1.23。[v2.0.0-rc.1](https://github.com/MengBad/lan-audio/releases/tag/v2.0.0-rc.1) 已预发布。正式 v2 的发送端范围为 Windows 和 Linux；macOS 仍为实验功能。
 
 <p align="center">
   <h1 align="center">LAN Audio</h1>
   <p align="center">
-    把 Windows 电脑的声音实时传到 Android 手机上播放，手机变无线音响。
+    把 Windows 或 Linux 的系统声音通过 Wi-Fi 或 USB 传到 Android 手机播放。
   </p>
 </p>
 
 <p align="center">
   <a href="https://github.com/MengBad/lan-audio/releases"><img alt="Release" src="https://img.shields.io/github/v/release/MengBad/lan-audio?color=6366f1" /></a>
   <a href="https://github.com/MengBad/lan-audio/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/github/license/MengBad/lan-audio?color=22c55e" /></a>
-  <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20Android-8b5cf6" />
+  <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20Android-8b5cf6" />
 </p>
 
 <p align="center">
@@ -24,7 +26,7 @@
 
 ## 简介
 
-LAN Audio 通过 WASAPI Loopback 捕获 Windows 系统音频，实时传输到同一局域网内的 Android 设备上播放。支持 Wi-Fi 和 USB（adb）两种连接方式，mDNS 自动发现设备。
+LAN Audio 采集电脑的系统输出而不是麦克风，将声音传到 Android。Wi-Fi 支持 mDNS 局域网发现和手动连接；USB 通过 Android 调试桥（adb）连接。
 
 **使用场景：**
 - 电脑音响不行，手机/平板扬声器还不错
@@ -36,7 +38,7 @@ LAN Audio 通过 WASAPI Loopback 捕获 Windows 系统音频，实时传输到�
 ### 音频管线
 - **Opus 编码** — 48kHz VBR，非 48kHz 源自动 sinc 重采样
 - **PCM16 无损** — 无压缩回退路径，最大兼容性
-- **四种播放模式** — 极速（≤30ms）/ 低延迟（~64ms）/ 均衡 / 高质量
+- **四种播放模式** — 极速 / 低延迟/ 均衡 / 高质量
 - **5ms 帧长** — 极速模式使用 5ms 采集和传输帧，最小化管线延迟
 - **原生 3 段 EQ** — Oboe 路径上的 biquad 峰值滤波器（60Hz / 1kHz / 10kHz）+ 预设
 - **响度归一化** — 均衡/高质量模式下自动增益控制
@@ -57,43 +59,37 @@ LAN Audio 通过 WASAPI Loopback 捕获 Windows 系统音频，实时传输到�
 - **反向麦克风** — 手机麦克风传回电脑（端口 7878）
 - **后台播放** — ForegroundService + MediaSession，锁屏后继续播放
 
-### Windows 桌面端
-- **系统托盘** — 左键点击显示窗口，右键快捷菜单（音量、更新、退出）
-- **紧凑 UI** — Audio Console Dark 主题，所有控件一屏可见
-- **一键推流** — 启动/停止 + 二维码供手机扫码连接
-- **安全模式** — 一键回滚到兼容路径用于排障
+### 桌面发送端
+- **系统托盘** — 快捷打开窗口和控制项，是否可用取决于桌面环境
+- **连接工作台** — 区分准备就绪、等待手机、正在推流和正在重连
+- **快速连接** — 一键启停、扫码、手动地址和 USB 设置
+- **Windows 设置** — 登录时启动和自动推流独立设置，安全模式可回到旧兼容路径
 
 ## 快速开始
 
-### 下载
+### 安装
 
-**Android：** 从 [Releases](https://github.com/MengBad/lan-audio/releases) 下载 APK。大多数手机选 `arm64-v8a`。
+[Releases](https://github.com/MengBad/lan-audio/releases) 页面显示已发布下载。下表描述的是 **v2 候选版**，不是 v1.23 的下载内容。Actions 中的候选包仅供验证，尚未通过完整真机验收。
 
-**Windows：** 从 Releases 下载 exe，或从源码编译：
+| 用途 | 平台 | v2 安装包和要求 |
+| :--- | :--- | :--- |
+| 发送 | Windows 10/11 x64 | `.exe` 安装程序，通过 WASAPI 采集系统输出。 |
+| 发送 | Linux x64 | 基于 Ubuntu 24.04 构建的 `.deb`，可用 `sudo apt install ./<安装包>.deb` 安装。需要正在运行的 PulseAudio 或 PipeWire-Pulse 会话，且默认输出有 monitor 音源。 |
+| 实验功能（仅 RC） | macOS 13+ | 选择 Apple Silicon（arm64）或 Intel（x64）的 App ZIP。解压后移到「应用程序」，按系统提示授予屏幕录制或系统音频权限。RC 仅临时签名、未公证，v2.0.0 正式版不提供受支持的 macOS 安装包。 |
+| 接收 | Android 7.0+ | 安装与设备架构匹配的 APK，大多数真机选 `arm64-v8a`。系统可能要求允许打开 APK 的应用安装未知来源应用。 |
 
-```powershell
-git clone https://github.com/MengBad/lan-audio.git
-cd lan-audio
-cargo run -p lan_audio_server --bin desktop_headless -- --audio-source windows_loopback
-```
+### 连接播放
 
-### 使用方法
+1. **Wi-Fi：** 电脑和手机连同一个局域网，启动电脑发送端。在 Android 的「连接」页面发现电脑、扫描桌面二维码，或手动输入桌面显示的地址。
+2. **USB：** 电脑安装 [Android 平台工具](https://developer.android.com/tools/releases/platform-tools)，确保能运行 `adb`。手机开启 USB 调试，用可传数据的线连接，并在手机上授权这台电脑。在桌面 USB 面板选择已授权的手机、启用 USB，再在 Android App 确认连接。未找到设备或未授权时，先用 `adb devices` 排查。
 
-1. 电脑和手机连同一个 Wi-Fi
-2. 电脑启动 LAN Audio
-3. 手机打开 App，自动发现电脑
-4. 点击连接，开始播放
-
-**USB 模式**（更稳定，不需要 Wi-Fi）：
-```powershell
-cargo run -p lan_audio_server --bin desktop_headless -- --transport usb --adb-serial <设备序列号> --audio-source windows_loopback
-```
+从源码运行可用 `cargo run -p lan_audio_server --bin desktop_headless -- --audio-source system_audio` 选择本机采集后端。macOS 命令行还需要随应用提供或单独构建的采集助手，见 [v2 迁移和验证说明](docs/vnext_2_0.md)。
 
 ## 技术栈
 
 | 组件 | 技术 |
 | :--- | :--- |
-| 音频采集 | WASAPI Loopback (Windows) |
+| 音频采集 | Windows WASAPI、Linux PulseAudio monitor、macOS ScreenCaptureKit |
 | 桌面 GUI | Tauri 2 + Rust |
 | 传输协议 | UDP 数据 + WebSocket 控制，Protocol v2/v3 |
 | 编码 | Opus 48kHz VBR, PCM16 |
@@ -106,7 +102,7 @@ cargo run -p lan_audio_server --bin desktop_headless -- --transport usb --adb-se
 ```
 apps/
   android_flutter/       Android 客户端 (Flutter + Kotlin Native)
-  desktop/               Windows 桌面端 (Tauri + Rust)
+  desktop/               桌面发送端 (Tauri + Rust)
 
 crates/
   lan_audio_protocol/    协议定义与数据包解析
@@ -124,7 +120,7 @@ scripts/                 构建、验证与发布脚本
 - Rust 1.75+
 - Flutter 3.x
 - Android SDK + NDK（Oboe 需要）
-- Windows 10+
+- 各平台依赖见 [v2 迁移和验证说明](docs/vnext_2_0.md)
 
 ### 构建与测试
 
@@ -138,7 +134,9 @@ cargo check
 cargo test -p lan_audio_protocol -p lan_audio_server
 ```
 
-### 构建 Release
+### 本地构建旧版 v1 Release
+
+下方脚本用于 Windows/Android v1 流程；跨平台 v2 由 [签名发布工作流](.github/workflows/vnext-release.yml) 构建。
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\package_release.ps1 -Clean

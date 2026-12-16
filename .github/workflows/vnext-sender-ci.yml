@@ -1,0 +1,156 @@
+name: v2 sender build and tests
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/vnext-sender-ci.yml'
+      - '.cargo/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'VERSION'
+      - 'crates/**'
+      - 'apps/desktop/**'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/vnext-sender-ci.yml'
+      - '.cargo/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'VERSION'
+      - 'crates/**'
+      - 'apps/desktop/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vnext-sender-ci-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  sender:
+    name: Sender / ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Linux x64
+            runner: ubuntu-24.04
+          - platform: Windows x64
+            runner: windows-2022
+          - platform: macOS arm64
+            runner: macos-15
+          - platform: macOS Intel
+            runner: macos-15-intel
+    steps:
+      - name: Check out source
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - name: Install Linux Tauri and PulseAudio build dependencies
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources \
+            -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake pkg-config libwebkit2gtk-4.1-dev libxdo-dev \
+            libssl-dev libayatana-appindicator3-dev librsvg2-dev libpulse-dev \
+            pulseaudio pulseaudio-utils
+
+      - name: Set up Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustc +stable -Vv
+          cargo +stable -V
+
+      - name: Compile macOS system-audio helper
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          xcrun --sdk macosx swiftc -parse-as-library \
+            -target "$(uname -m)-apple-macosx13.0" \
+            crates/lan_audio_server/src/audio_capture/macos_system_audio.swift \
+            -o "$RUNNER_TEMP/lan-audio-macos-capture"
+          test -x "$RUNNER_TEMP/lan-audio-macos-capture"
+
+      - name: Run protocol and sender tests
+        run: cargo +stable test --locked -p lan_audio_protocol -p lan_audio_server
+
+      - name: Exercise native Linux capture against an isolated synthetic PulseAudio sink
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          runtime="$(mktemp -d "$RUNNER_TEMP/lan.XXXXXX")"
+          install -d -m 700 "$runtime/xdg" "$runtime/config"
+          export XDG_RUNTIME_DIR="$runtime/xdg"
+          export XDG_CONFIG_HOME="$runtime/config"
+          export PULSE_SERVER="unix:$runtime/native"
+          unset PULSE_SINK PULSE_SOURCE
+          pulseaudio -n --daemonize=no --use-pid-file=no --exit-idle-time=-1 \
+            --fail=yes --log-target=stderr \
+            --load "module-native-protocol-unix socket=$runtime/native" \
+            --load "module-null-sink sink_name=lanaudio_test rate=48000 channels=2" \
+            >"$runtime/pulse.log" 2>&1 &
+          server_pid=$!
+          playback_pid=""
+          cleanup() {
+            if [[ -n "$playback_pid" ]]; then kill "$playback_pid" 2>/dev/null || true; fi
+            kill "$server_pid" 2>/dev/null || true
+            wait "$server_pid" 2>/dev/null || true
+            if [[ -n "$playback_pid" ]]; then wait "$playback_pid" 2>/dev/null || true; fi
+            rm -rf -- "$runtime"
+          }
+          trap cleanup EXIT
+          for _ in {1..50}; do
+            if pactl info >"$runtime/pactl.log" 2>&1; then break; fi
+            sleep 0.1
+          done
+          if ! pactl info; then cat "$runtime/pulse.log"; exit 1; fi
+          pactl set-default-sink lanaudio_test
+          test "$(pactl get-default-sink)" = lanaudio_test
+          pactl list short sources | grep -F lanaudio_test.monitor
+
+          python3 - "$runtime/440hz.wav" <<'PY'
+          import array
+          import math
+          import sys
+          import wave
+          rate = 48000
+          samples = array.array("h")
+          for i in range(2 * rate):
+              sample = int(8192 * math.sin(2 * math.pi * 440 * i / rate))
+              samples.extend((sample, sample))
+          if sys.byteorder != "little":
+              samples.byteswap()
+          with wave.open(sys.argv[1], "wb") as sound:
+              sound.setparams((2, 2, rate, 0, "NONE", "not compressed"))
+              sound.writeframes(samples.tobytes())
+          PY
+          timeout 35s bash -c 'while paplay --device=lanaudio_test "$1"; do :; done' _ \
+            "$runtime/440hz.wav" &
+          playback_pid=$!
+          timeout 30s cargo +stable test --locked -p lan_audio_server --lib \
+            audio_capture::linux_loopback::tests::reads_pcm_from_the_test_sink_monitor \
+            -- --ignored --exact | tee "$runtime/test.log"
+          grep -Fx 'running 1 test' "$runtime/test.log"
+          grep -Fx 'test audio_capture::linux_loopback::tests::reads_pcm_from_the_test_sink_monitor ... ok' "$runtime/test.log"
+
+      - name: Link desktop sender
+        run: cargo +stable build --locked -p lan_audio_desktop
+
+      - name: Summarize scope
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "This job checks platform compilation, linking and automated tests, including Linux capture of a synthetic PulseAudio tone."
+            echo "It does not validate packaged installers, audio permissions, screen or system-audio capture, USB, or playback on a physical Android device."
+            echo "Passing this workflow does not authorize release."
+          } >> "$GITHUB_STEP_SUMMARY"

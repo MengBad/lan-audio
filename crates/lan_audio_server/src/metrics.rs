@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
 #[derive(Debug, Default)]
@@ -6,6 +6,8 @@ pub struct Metrics {
     tx_packets: AtomicU64,
     tx_bytes: AtomicU64,
     active_sessions: AtomicU64,
+    ready_audio_sessions: AtomicU64,
+    recovering_audio_sessions: AtomicU64,
     capture_frames_produced: AtomicU64,
     capture_read_errors: AtomicU64,
     capture_underruns: AtomicU64,
@@ -18,6 +20,7 @@ pub struct Metrics {
     capture_sample_rate: AtomicU64,
     capture_channels: AtomicU64,
     capture_buffer_frames: AtomicU64,
+    capture_buffer_available: AtomicBool,
     capture_last_peak: RwLock<f32>,
     capture_last_rms: RwLock<f32>,
     current_audio_source: RwLock<String>,
@@ -39,6 +42,8 @@ pub struct MetricsSnapshot {
     pub tx_packets: u64,
     pub tx_bytes: u64,
     pub active_sessions: u64,
+    pub ready_audio_sessions: u64,
+    pub recovering_audio_sessions: u64,
     pub capture_frames_produced: u64,
     pub capture_read_errors: u64,
     pub capture_underruns: u64,
@@ -55,6 +60,7 @@ pub struct MetricsSnapshot {
     pub capture_sample_rate: u64,
     pub capture_channels: u64,
     pub capture_buffer_frames: u64,
+    pub capture_buffer_available: bool,
     pub capture_last_peak: f32,
     pub capture_last_rms: f32,
     pub last_capture_pts_ms: u64,
@@ -81,6 +87,13 @@ impl Metrics {
 
     pub fn dec_sessions(&self) {
         self.active_sessions.fetch_sub(1, Ordering::Relaxed);
+    }
+
+    pub fn set_audio_transport_readiness(&self, ready: usize, recovering: usize) {
+        self.ready_audio_sessions
+            .store(ready as u64, Ordering::Relaxed);
+        self.recovering_audio_sessions
+            .store(recovering as u64, Ordering::Relaxed);
     }
 
     pub fn inc_capture_frames_produced(&self) {
@@ -157,6 +170,7 @@ impl Metrics {
     pub fn set_capture_buffer_frames(&self, frames: u32) {
         self.capture_buffer_frames
             .store(frames as u64, Ordering::Relaxed);
+        self.capture_buffer_available.store(true, Ordering::Release);
     }
 
     pub fn set_capture_level(&self, peak: f32, rms: f32) {
@@ -263,6 +277,8 @@ impl Metrics {
             tx_packets: self.tx_packets.load(Ordering::Relaxed),
             tx_bytes: self.tx_bytes.load(Ordering::Relaxed),
             active_sessions: self.active_sessions.load(Ordering::Relaxed),
+            ready_audio_sessions: self.ready_audio_sessions.load(Ordering::Relaxed),
+            recovering_audio_sessions: self.recovering_audio_sessions.load(Ordering::Relaxed),
             capture_frames_produced: self.capture_frames_produced.load(Ordering::Relaxed),
             capture_read_errors: self.capture_read_errors.load(Ordering::Relaxed),
             capture_underruns: self.capture_underruns.load(Ordering::Relaxed),
@@ -278,6 +294,7 @@ impl Metrics {
             negotiated_codec,
             capture_sample_rate: self.capture_sample_rate.load(Ordering::Relaxed),
             capture_channels: self.capture_channels.load(Ordering::Relaxed),
+            capture_buffer_available: self.capture_buffer_available.load(Ordering::Acquire),
             capture_buffer_frames: self.capture_buffer_frames.load(Ordering::Relaxed),
             capture_last_peak,
             capture_last_rms,
@@ -293,6 +310,15 @@ impl Metrics {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unreported_capture_buffer_is_not_a_zero_measurement() {
+        let metrics = Metrics::default();
+        assert!(!metrics.snapshot().capture_buffer_available);
+        metrics.set_capture_buffer_frames(0);
+        assert!(metrics.snapshot().capture_buffer_available);
+        assert_eq!(metrics.snapshot().capture_buffer_frames, 0);
+    }
 
     #[test]
     fn metrics_snapshot_changes() {

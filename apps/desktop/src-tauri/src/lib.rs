@@ -45,6 +45,8 @@ struct DesktopMetrics {
     tx_packets: u64,
     tx_bytes: u64,
     active_sessions: u64,
+    ready_audio_sessions: u64,
+    recovering_audio_sessions: u64,
     capture_frames_produced: u64,
     capture_read_errors: u64,
     capture_underruns: u64,
@@ -61,6 +63,7 @@ struct DesktopMetrics {
     capture_sample_rate: u64,
     capture_channels: u64,
     capture_buffer_frames: u64,
+    capture_buffer_available: bool,
     capture_last_peak: f32,
     capture_last_rms: f32,
     last_capture_pts_ms: u64,
@@ -73,6 +76,8 @@ impl From<MetricsSnapshot> for DesktopMetrics {
             tx_packets: value.tx_packets,
             tx_bytes: value.tx_bytes,
             active_sessions: value.active_sessions,
+            ready_audio_sessions: value.ready_audio_sessions,
+            recovering_audio_sessions: value.recovering_audio_sessions,
             capture_frames_produced: value.capture_frames_produced,
             capture_read_errors: value.capture_read_errors,
             capture_underruns: value.capture_underruns,
@@ -89,6 +94,7 @@ impl From<MetricsSnapshot> for DesktopMetrics {
             capture_sample_rate: value.capture_sample_rate,
             capture_channels: value.capture_channels,
             capture_buffer_frames: value.capture_buffer_frames,
+            capture_buffer_available: value.capture_buffer_available,
             capture_last_peak: value.capture_last_peak,
             capture_last_rms: value.capture_last_rms,
             last_capture_pts_ms: value.last_capture_pts_ms,
@@ -102,6 +108,7 @@ struct DesktopSnapshot {
     service_status: ServiceStatus,
     error_message: Option<String>,
     service_snapshot: ServiceSnapshot,
+    native_audio_source: String,
     audio_source: String,
     data_plane_format: String,
     protocol_path: String,
@@ -119,6 +126,7 @@ struct DesktopSnapshot {
     udp_port: u16,
     connect_address: String,
     connected_devices: u64,
+    capture_buffer_ms: Option<u64>,
     recent_clients: Vec<String>,
     connection_status: String,
     session_status: String,
@@ -169,7 +177,8 @@ impl Default for DesktopServiceConfig {
             allow_loopback_v2_header_gray: cfg.allow_loopback_v2_header_gray,
             fallback_to_synthetic: cfg.audio_source_fallback_to_synthetic,
             capture_dump_wav: cfg.capture_debug_dump_wav,
-            reverse_channel_enabled: true,
+            // The existing VB-Cable path is currently a Windows-only integration.
+            reverse_channel_enabled: cfg!(target_os = "windows"),
             start_with_windows: false,
             auto_start_streaming: false,
             ws_port: cfg.ws_bind.port(),
@@ -250,6 +259,18 @@ fn get_desktop_snapshot(state: State<'_, AppState>) -> DesktopSnapshot {
         .map(DesktopMetrics::from)
         .unwrap_or_else(|| empty_metrics(cfg.audio_source.as_str()));
 
+    // The task has been queued, but the desktop is not visibly ready until the
+    // native capture source has actually started.
+    let status = if matches!(status, ServiceStatus::Running)
+        && matches!(
+            metrics.capture_source_state.as_str(),
+            "created" | "device_resolved" | "client_initialized"
+        ) {
+        ServiceStatus::Starting
+    } else {
+        status
+    };
+
     let reverse_channel_state = service
         .as_ref()
         .map(|svc| svc.reverse_channel_state())
@@ -327,7 +348,9 @@ fn get_desktop_snapshot(state: State<'_, AppState>) -> DesktopSnapshot {
     .to_string();
 
     let session_status = match status {
-        ServiceStatus::Running if connected_devices > 0 => "streaming",
+        ServiceStatus::Running if metrics.ready_audio_sessions > 0 => "streaming",
+        ServiceStatus::Running if metrics.recovering_audio_sessions > 0 => "recovering",
+        ServiceStatus::Running if connected_devices > 0 => "negotiated",
         ServiceStatus::Running => "waiting_for_device",
         ServiceStatus::Starting => "starting",
         ServiceStatus::Stopping => "stopping",
@@ -358,6 +381,7 @@ fn get_desktop_snapshot(state: State<'_, AppState>) -> DesktopSnapshot {
         service_status: status,
         error_message: last_error,
         service_snapshot,
+        native_audio_source: AudioSourceKind::native_system().as_str().to_string(),
         audio_source: cfg.audio_source.as_str().to_string(),
         data_plane_format: cfg.data_plane_format.as_str().to_string(),
         protocol_path,
@@ -375,6 +399,8 @@ fn get_desktop_snapshot(state: State<'_, AppState>) -> DesktopSnapshot {
         udp_port: cfg.udp_port,
         connect_address: format!("ws://{}:{}", connect_host, cfg.ws_port),
         connected_devices,
+        capture_buffer_ms: (metrics.capture_buffer_available && metrics.capture_sample_rate > 0)
+            .then(|| (metrics.capture_buffer_frames * 1000) / metrics.capture_sample_rate),
         recent_clients,
         connection_status,
         session_status,
@@ -507,6 +533,7 @@ fn restore_recommended_mode(state: State<'_, AppState>) -> Result<DesktopSnapsho
         let mut guard = state.inner.lock().expect("state lock");
         guard.config.data_plane_format = DataPlaneFormat::V2Header;
         guard.config.codec_selection = CodecSelection::Opus;
+        guard.config.allow_loopback_v2_header_gray = true;
     }
     let restart_needed = {
         let guard = state.inner.lock().expect("state lock");
@@ -616,6 +643,19 @@ fn update_service_settings(
     settings: ServiceSettingsInput,
 ) -> Result<DesktopSnapshot, String> {
     let source = AudioSourceKind::parse(&settings.audio_source).map_err(|e| e.to_string())?;
+    if !source.is_supported_on_host() {
+        return Err(format!(
+            "{} capture is not available on {}",
+            source.as_str(),
+            std::env::consts::OS
+        ));
+    }
+    if settings.start_with_windows && !cfg!(target_os = "windows") {
+        return Err("Windows startup is unavailable on this platform".to_string());
+    }
+    if settings.capture_dump_wav && !cfg!(target_os = "windows") {
+        return Err("Capture dump is currently a Windows-only feature".to_string());
+    }
     let data_plane =
         DataPlaneFormat::parse(&settings.data_plane_format).map_err(|e| e.to_string())?;
     let codec_selection =
@@ -679,19 +719,32 @@ fn start_service_impl(state: &State<'_, AppState>) -> Result<(), String> {
         (guard.config.clone(), guard.run_id)
     };
 
-    let server_cfg = build_server_config(&cfg)?;
-    let service = match state.runtime.block_on(LanAudioService::new(server_cfg)) {
+    let service = match build_server_config(&cfg).and_then(|server_cfg| {
+        state
+            .runtime
+            .block_on(LanAudioService::new(server_cfg))
+            .map_err(|err| format!("{err:#}"))
+    }) {
         Ok(s) => Arc::new(s),
-        Err(err) => {
-            let message = err.to_string();
+        Err(message) => {
             let mut guard = state.inner.lock().expect("state lock");
-            guard.status = ServiceStatus::Error;
-            guard.last_error = Some(message.clone());
+            if guard.run_id == run_id && matches!(guard.status, ServiceStatus::Starting) {
+                guard.status = ServiceStatus::Error;
+                guard.last_error = Some(message.clone());
+            }
             push_log(&state.logs, format!("start failed: {message}"));
             return Err(message);
         }
     };
 
+    // Publish the handle before the new task can settle, otherwise an immediate
+    // native-capture failure can be overwritten by a late Running state.
+    let mut guard = state.inner.lock().expect("state lock");
+    if guard.run_id != run_id || !matches!(guard.status, ServiceStatus::Starting) {
+        drop(guard);
+        service.stop();
+        return Ok(());
+    }
     let service_for_task = Arc::clone(&service);
     let state_for_task = Arc::clone(&state.inner);
     let logs_for_task = Arc::clone(&state.logs);
@@ -708,7 +761,7 @@ fn start_service_impl(state: &State<'_, AppState>) -> Result<(), String> {
                 push_log(&logs_for_task, "service stopped");
             }
             Err(err) => {
-                let message = err.to_string();
+                let message = format!("{err:#}");
                 guard.status = ServiceStatus::Error;
                 guard.last_error = Some(message.clone());
                 push_log(&logs_for_task, format!("service error: {message}"));
@@ -716,16 +769,14 @@ fn start_service_impl(state: &State<'_, AppState>) -> Result<(), String> {
         }
     });
 
-    {
-        let mut guard = state.inner.lock().expect("state lock");
-        guard.status = ServiceStatus::Running;
-        guard.last_error = None;
-        guard.running = Some(RunningService {
-            run_id,
-            service,
-            task: Some(task),
-        });
-    }
+    guard.status = ServiceStatus::Running;
+    guard.last_error = None;
+    guard.running = Some(RunningService {
+        run_id,
+        service,
+        task: Some(task),
+    });
+    drop(guard);
 
     push_log(
         &state.logs,
@@ -856,7 +907,11 @@ fn build_service_snapshot(
     };
     let state = match status {
         ServiceStatus::Starting => ConnectionState::Handshaking,
-        ServiceStatus::Running if metrics.active_sessions > 0 => ConnectionState::Streaming,
+        ServiceStatus::Running if metrics.ready_audio_sessions > 0 => ConnectionState::Streaming,
+        ServiceStatus::Running if metrics.recovering_audio_sessions > 0 => {
+            ConnectionState::Recovering
+        }
+        ServiceStatus::Running if metrics.active_sessions > 0 => ConnectionState::Negotiated,
         ServiceStatus::Stopping | ServiceStatus::Error => ConnectionState::Closed,
         ServiceStatus::NotStarted | ServiceStatus::Running => ConnectionState::Disconnected,
     };
@@ -914,6 +969,8 @@ fn empty_metrics(audio_source: &str) -> DesktopMetrics {
         tx_packets: 0,
         tx_bytes: 0,
         active_sessions: 0,
+        ready_audio_sessions: 0,
+        recovering_audio_sessions: 0,
         capture_frames_produced: 0,
         capture_read_errors: 0,
         capture_underruns: 0,
@@ -930,6 +987,7 @@ fn empty_metrics(audio_source: &str) -> DesktopMetrics {
         capture_sample_rate: 0,
         capture_channels: 0,
         capture_buffer_frames: 0,
+        capture_buffer_available: false,
         capture_last_peak: 0.0,
         capture_last_rms: 0.0,
         last_capture_pts_ms: 0,
@@ -1030,6 +1088,7 @@ fn load_startup_options(app: &AppHandle) -> (bool, bool) {
 }
 
 // User-level startup via the Startup folder: no admin rights, no registry feature.
+#[cfg(target_os = "windows")]
 fn apply_windows_startup_shortcut(enable: bool) {
     let Ok(appdata) = std::env::var("APPDATA") else {
         return;
@@ -1050,6 +1109,9 @@ fn apply_windows_startup_shortcut(enable: bool) {
     let script = format!("@echo off\r\nstart \"\" \"{}\"\r\n", exe.display());
     let _ = fs::write(&shortcut, script);
 }
+
+#[cfg(not(target_os = "windows"))]
+fn apply_windows_startup_shortcut(_enable: bool) {}
 
 fn spawn_silent_startup_update_check(app: &AppHandle, update_state: Arc<Mutex<UpdateState>>) {
     let handle = app.clone();
@@ -1167,7 +1229,7 @@ pub fn run() {
             apply_windows_startup_shortcut(start_with_windows);
             {
                 let mut guard = state.inner.lock().expect("state lock");
-                guard.config.start_with_windows = start_with_windows;
+                guard.config.start_with_windows = cfg!(target_os = "windows") && start_with_windows;
                 guard.config.auto_start_streaming = auto_start_streaming;
             }
             if auto_start_streaming {

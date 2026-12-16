@@ -1,0 +1,499 @@
+name: v2 build stage and publication
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        options: [stage, publish]
+        required: true
+      tag:
+        type: string
+        description: Exact stable tag, e.g. v2.0.0
+        required: true
+      source_sha:
+        type: string
+        description: Reviewed main-ancestor commit to build; full SHA
+        required: true
+      evidence_sha:
+        type: string
+        description: Physical acceptance evidence commit; only for stable tags after v2.0.0
+        required: false
+      stage_run_id:
+        type: string
+        description: Successful run ID from stage; required only to publish
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lan-audio-v2-release-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    if: github.repository == 'MengBad/lan-audio' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    outputs:
+      source: ${{ steps.check.outputs.source }}
+      version: ${{ steps.check.outputs.version }}
+      tag: ${{ steps.check.outputs.tag }}
+      evidence: ${{ steps.check.outputs.evidence }}
+      stage_run: ${{ steps.check.outputs.stage_run }}
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Accept only reviewed source and evidence commits on main
+        id: check
+        shell: bash
+        env:
+          OPERATION: ${{ inputs.operation }}
+          TAG: ${{ inputs.tag }}
+          SOURCE: ${{ inputs.source_sha }}
+          EVIDENCE: ${{ inputs.evidence_sha }}
+          STAGE_RUN: ${{ inputs.stage_run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v2\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "$SOURCE" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git cat-file -t "$SOURCE")" = commit
+          git merge-base --is-ancestor "$SOURCE" "$GITHUB_SHA"
+          test "$(git show "$SOURCE:VERSION" | tr -d '\r\n')" = "${TAG#v}"
+          if [[ "$OPERATION" == publish ]]; then
+            [[ "$STAGE_RUN" =~ ^[1-9][0-9]*$ ]]
+            if [[ "$TAG" == v2.0.0 ]]; then
+              [[ -z "$EVIDENCE" ]]
+              git cat-file -e "$SOURCE:docs/v2_0_0_code_review.md"
+            else
+              [[ "$EVIDENCE" =~ ^[0-9a-f]{40}$ ]]
+              test "$(git cat-file -t "$EVIDENCE")" = commit
+              test "$SOURCE" != "$EVIDENCE"
+              git merge-base --is-ancestor "$EVIDENCE" "$GITHUB_SHA"
+              git merge-base --is-ancestor "$SOURCE" "$EVIDENCE"
+            fi
+          else
+            test "$OPERATION" = stage
+            test -z "$EVIDENCE"
+            test -z "$STAGE_RUN"
+          fi
+          printf 'tag=%s\nversion=%s\nsource=%s\nevidence=%s\nstage_run=%s\n' \
+            "$TAG" "${TAG#v}" "$SOURCE" "$EVIDENCE" "$STAGE_RUN" >> "$GITHUB_OUTPUT"
+
+  sender:
+    if: inputs.operation == 'stage'
+    needs: preflight
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            arch: x64
+            runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - platform: windows
+            arch: x64
+            runner: windows-2022
+            target: x86_64-pc-windows-msvc
+    defaults:
+      run:
+        shell: bash
+    env:
+      SOURCE: ${{ needs.preflight.outputs.source }}
+      TAG: ${{ needs.preflight.outputs.tag }}
+      VERSION: ${{ needs.preflight.outputs.version }}
+      PLATFORM: ${{ matrix.platform }}
+      ARCH: ${{ matrix.arch }}
+      RUST_TARGET: ${{ matrix.target }}
+      RUSTUP_TOOLCHAIN: stable
+      TAURI_CLI: '@tauri-apps/cli@2.10.1'
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ needs.preflight.outputs.source }}
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - name: Generate packaging inputs
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(python scripts/prepare_v2_sender_package.py --platform "$PLATFORM" --output "$RUNNER_TEMP/v2-package")" = "$VERSION"
+          mkdir -p release-assets
+          printf '%s\n' "$SOURCE" > "release-assets/source-$PLATFORM-$ARCH.sha"
+          rustup toolchain install stable --profile minimal
+          rustup target add --toolchain stable "$RUST_TARGET"
+      - name: Install Linux prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources \
+            -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake pkg-config libwebkit2gtk-4.1-dev libxdo-dev \
+            libssl-dev libayatana-appindicator3-dev librsvg2-dev libpulse-dev
+      - name: Build native sender
+        working-directory: apps/desktop
+        run: |
+          npx --yes "$TAURI_CLI" icon "$RUNNER_TEMP/v2-package/icon-source.png" --output src-tauri/icons/v2-ci
+          args=(--no-bundle)
+          case "$PLATFORM" in
+            linux) args=(--bundles deb) ;;
+          esac
+          npx --yes "$TAURI_CLI" build --ci --config "$RUNNER_TEMP/v2-package/tauri.package.json" \
+            --target "$RUST_TARGET" "${args[@]}" -- --locked
+      - name: Validate and collect Linux installer
+        if: runner.os == 'Linux'
+        run: |
+          shopt -s nullglob
+          packages=("target/$RUST_TARGET/release/bundle/deb/"*.deb)
+          test "${#packages[@]}" -eq 1
+          test "$(dpkg-deb -f "${packages[0]}" Version)" = "$VERSION"
+          test "$(dpkg-deb -f "${packages[0]}" Architecture)" = amd64
+          dpkg-deb -f "${packages[0]}" Depends | grep -Eq '(^|[ ,])libpulse0([ (,]|$)'
+          cp "${packages[0]}" "release-assets/lan-audio-sender-$TAG-linux-x64.deb"
+      - name: Bundle the unsigned Windows installer for v2.0.0, matching the v1 signing policy
+        if: runner.os == 'Windows' && needs.preflight.outputs.tag == 'v2.0.0'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          Push-Location apps/desktop
+          try {
+            & npx --yes $env:TAURI_CLI bundle --ci --config "$env:RUNNER_TEMP/v2-package/tauri.package.json" --target $env:RUST_TARGET --bundles nsis
+          } finally { Pop-Location }
+          $packages = @(Get-ChildItem "target/$env:RUST_TARGET/release/bundle/nsis/*.exe")
+          if ($packages.Count -ne 1 -or $packages[0].Length -le 0) { throw 'Expected one nonempty Windows installer' }
+          if ((Get-AuthenticodeSignature -LiteralPath $packages[0].FullName).Status -ne 'NotSigned') {
+            throw 'This release path expects the original v1 unsigned Windows distribution policy'
+          }
+          Copy-Item -LiteralPath $packages[0].FullName "release-assets/lan-audio-sender-$env:TAG-windows-x64-setup.exe"
+      - name: Authenticode sign Windows binary and installer
+        if: runner.os == 'Windows' && needs.preflight.outputs.tag != 'v2.0.0'
+        shell: pwsh
+        env:
+          PFX_BASE64: ${{ secrets.LAN_AUDIO_WINDOWS_SIGNING_PFX_BASE64 }}
+          PFX_PASSWORD: ${{ secrets.LAN_AUDIO_WINDOWS_SIGNING_PFX_PASSWORD }}
+          EXPECTED_CERT: ${{ vars.LAN_AUDIO_WINDOWS_SIGNING_THUMBPRINT }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if (!$env:PFX_BASE64 -or !$env:PFX_PASSWORD -or $env:EXPECTED_CERT -cnotmatch '^[A-F0-9]{40}$') {
+            throw 'Missing Windows signing configuration or uppercase pinned certificate thumbprint'
+          }
+          $pfx = Join-Path $env:RUNNER_TEMP 'lanaudio.pfx'
+          $cert = $null
+          try {
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_BASE64))
+            $pw = ConvertTo-SecureString $env:PFX_PASSWORD -AsPlainText -Force
+            $cert = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $pw
+            if ($cert.Thumbprint -cne $env:EXPECTED_CERT) { throw 'Unexpected Windows signing certificate' }
+            Remove-Item $pfx -Force
+            Remove-Item Env:PFX_BASE64, Env:PFX_PASSWORD
+            $tool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+              Sort-Object FullName -Descending | Select-Object -First 1
+            if (!$tool) { throw 'Windows SDK SignTool unavailable' }
+            function Sign-File($path) {
+              & $tool.FullName sign /sha1 $env:EXPECTED_CERT /fd SHA256 /tr https://timestamp.digicert.com /td SHA256 $path
+              & $tool.FullName verify /pa /tw $path
+              $sig = Get-AuthenticodeSignature -LiteralPath $path
+              if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Thumbprint -cne $env:EXPECTED_CERT -or !$sig.TimeStamperCertificate) {
+                throw "Invalid timestamped Authenticode signature: $path"
+              }
+            }
+            Sign-File (Join-Path $PWD "target/$env:RUST_TARGET/release/lan_audio_desktop.exe")
+            Push-Location apps/desktop
+            try {
+              & npx --yes $env:TAURI_CLI bundle --ci --config "$env:RUNNER_TEMP/v2-package/tauri.package.json" --target $env:RUST_TARGET --bundles nsis
+            } finally { Pop-Location }
+            $packages = @(Get-ChildItem "target/$env:RUST_TARGET/release/bundle/nsis/*.exe")
+            if ($packages.Count -ne 1) { throw 'Expected one Windows installer' }
+            Sign-File $packages[0].FullName
+            Copy-Item -LiteralPath $packages[0].FullName "release-assets/lan-audio-sender-$env:TAG-windows-x64-setup.exe"
+          } finally {
+            if (Test-Path $pfx) { Remove-Item $pfx -Force }
+            if ($cert) { Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)" -Force }
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: v2-staged-${{ matrix.platform }}-${{ matrix.arch }}
+          path: release-assets/
+          if-no-files-found: error
+          retention-days: 30
+
+  android:
+    if: inputs.operation == 'stage'
+    needs: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      SOURCE: ${{ needs.preflight.outputs.source }}
+      TAG: ${{ needs.preflight.outputs.tag }}
+      VERSION: ${{ needs.preflight.outputs.version }}
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ needs.preflight.outputs.source }}
+          persist-credentials: false
+      - uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v5.0.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@fd55f4c5af5b953cc57a2be44cb082c8f6635e8e # v2.21.0
+        with:
+          flutter-version: '3.41.6'
+      - name: Prepare receiver dependencies from the reviewed commit
+        working-directory: apps/android_flutter
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          flutter pub get
+      - name: Run receiver checks for later stable tags
+        if: needs.preflight.outputs.tag != 'v2.0.0'
+        working-directory: apps/android_flutter
+        shell: bash
+        run: |
+          flutter analyze
+          flutter test
+      - name: Build established-key Android APKs and verify signer
+        working-directory: apps/android_flutter
+        shell: bash
+        env:
+          P12_BASE64: ${{ secrets.LAN_AUDIO_ANDROID_RELEASE_KEYSTORE_BASE64 }}
+          KEY_PASSWORD: ${{ secrets.LAN_AUDIO_ANDROID_RELEASE_KEY_PASSWORD }}
+          STORE_PASSWORD: ${{ secrets.LAN_AUDIO_ANDROID_RELEASE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.LAN_AUDIO_ANDROID_RELEASE_KEY_ALIAS }}
+          # Public signing fingerprint verified against all three v1.23 APKs.
+          # Changing it requires a reviewed signing-key rotation and upgrade test.
+          EXPECTED_CERT: '4d3fc0d74e62e543e3fd037fa5af922c6a2a2366718b4894d74da87402fdf508'
+        run: |
+          set -euo pipefail
+          for name in P12_BASE64 KEY_PASSWORD STORE_PASSWORD KEY_ALIAS EXPECTED_CERT; do
+            [[ -n "${!name}" ]] || { echo "::error::Missing Android signing configuration: $name"; exit 1; }
+          done
+          [[ "$EXPECTED_CERT" =~ ^[0-9a-f]{64}$ ]]
+          mkdir -p ../../release-assets
+          printf '%s\n' "$SOURCE" > ../../release-assets/source-android.sha
+          umask 077
+          trap 'rm -f android/lan-audio-release.jks android/local.properties' EXIT
+          printf '%s' "$P12_BASE64" | base64 --decode > android/lan-audio-release.jks
+          version_parts="${VERSION//./ }"
+          read -r major minor patch <<< "$version_parts"
+          number=$((2000 + major * 1000 + minor * 10 + patch))
+          printf 'sdk.dir=%s\nflutter.sdk=%s\nflutter.buildMode=release\nflutter.versionName=%s\nflutter.versionCode=%s\n' \
+            "$ANDROID_HOME" "$FLUTTER_ROOT" "$VERSION" "$number" > android/local.properties
+          printf 'lanAudio.releaseStoreFile=../lan-audio-release.jks\nlanAudio.releaseStorePassword=%s\nlanAudio.releaseKeyAlias=%s\nlanAudio.releaseKeyPassword=%s\n' \
+            "$STORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" >> android/local.properties
+          unset P12_BASE64 KEY_PASSWORD STORE_PASSWORD KEY_ALIAS
+          flutter build apk --release --split-per-abi --build-name "$VERSION" --build-number "$number"
+          apksigner="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$apksigner"
+          aapt="$(dirname "$apksigner")/aapt"
+          test -x "$aapt"
+          for abi in armeabi-v7a arm64-v8a x86_64; do
+            apk="build/app/outputs/flutter-apk/app-$abi-release.apk"
+            test -f "$apk"
+            signer="$("$apksigner" verify --verbose --print-certs "$apk")"
+            grep -Fx "Signer #1 certificate SHA-256 digest: $EXPECTED_CERT" <<< "$signer"
+            if grep -Eq '^Signer #[2-9][0-9]* certificate SHA-256 digest:' <<< "$signer"; then
+              echo "::error::Unexpected additional APK signer"
+              exit 1
+            fi
+            bash ../../scripts/check_android_split_apk.sh "$aapt" "$apk" "$abi" "$VERSION" "$number"
+            cp "$apk" "../../release-assets/lan-audio-android-$abi-$TAG.apk"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: v2-staged-android
+          path: release-assets/
+          if-no-files-found: error
+          retention-days: 30
+
+  verify:
+    if: inputs.operation == 'publish'
+    needs: preflight
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE: ${{ needs.preflight.outputs.source }}
+      TAG: ${{ needs.preflight.outputs.tag }}
+      EVIDENCE: ${{ needs.preflight.outputs.evidence }}
+      STAGE_RUN: ${{ needs.preflight.outputs.stage_run }}
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require configured reviewer protection and a main-only environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          endpoint="repos/$GITHUB_REPOSITORY/environments/v2-production"
+          metadata="$(mktemp -d "$RUNNER_TEMP/v2-production-metadata.XXXXXX")"
+          trap 'rm -f "$metadata"/environment.json "$metadata"/policies.json; rmdir "$metadata"' EXIT
+          if ! gh api --method GET -H 'X-GitHub-Api-Version: 2026-03-10' "$endpoint" > "$metadata/environment.json"; then
+            echo "::error::Cannot read the configured v2-production environment; do not start deployment."
+            exit 1
+          fi
+          if ! gh api --method GET -H 'X-GitHub-Api-Version: 2026-03-10' "$endpoint/deployment-branch-policies?per_page=100" > "$metadata/policies.json"; then
+            echo "::error::Cannot verify v2-production deployment branch policies."
+            exit 1
+          fi
+          python3 scripts/assert_v2_production_environment.py "$GITHUB_REF" \
+            "$metadata/environment.json" "$metadata/policies.json"
+      - name: Validate physical release evidence against reviewed source for later stable tags
+        if: needs.preflight.outputs.tag != 'v2.0.0'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git ls-tree -r "$EVIDENCE" -- artifacts/release | awk '$1 != "100644" && $1 != "100755" { bad=1 } END { exit bad }'
+          evidence_dir="$RUNNER_TEMP/release-evidence"
+          mkdir -p "$evidence_dir"
+          git archive "$EVIDENCE" artifacts/release | tar -x -C "$evidence_dir"
+          git worktree add --detach "$RUNNER_TEMP/reviewed-source" "$SOURCE"
+          (
+            cd "$RUNNER_TEMP/reviewed-source"
+            env -u FORCE_RELEASE pwsh -File scripts/assert_release_gate.ps1 \
+              -CandidateSourceSha "$SOURCE" \
+              -GatePath "$evidence_dir/artifacts/release/acceptance_gate.json" \
+              -DevicePath "$evidence_dir/artifacts/release/device_acceptance.json"
+          )
+      - name: Download this workflow's completed build stage
+        shell: bash
+        run: |
+          set -euo pipefail
+          run="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$STAGE_RUN")"
+          jq -e --arg repo "$GITHUB_REPOSITORY" '
+            .event == "workflow_dispatch" and .head_branch == "main" and .conclusion == "success"
+            and .head_repository.full_name == $repo
+            and (.path | split("@")[0]) == ".github/workflows/vnext-release.yml"
+          ' <<< "$run" >/dev/null
+          stage_head="$(jq -er '.head_sha | select(test("^[0-9a-f]{40}$"))' <<< "$run")"
+          git merge-base --is-ancestor "$stage_head" "$GITHUB_SHA"
+          workflow=".github/workflows/vnext-release.yml"
+          test "$(git rev-parse "$stage_head:$workflow")" = "$(git rev-parse "$GITHUB_SHA:$workflow")"
+          gh run download "$STAGE_RUN" --repo "$GITHUB_REPOSITORY" --pattern 'v2-staged-*' --dir "$RUNNER_TEMP/lan-audio-stage"
+
+      - name: Verify the exact five release assets and build their checksum manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$TAG" == v2.0.0 ]]; then
+            python3 scripts/v2_release_assets.py prepare-code-reviewed-v2-0-0 "$TAG" "$SOURCE" \
+              "$RUNNER_TEMP/lan-audio-stage" release-ready
+          else
+            python3 scripts/v2_release_assets.py prepare "$TAG" "$SOURCE" \
+              "$RUNNER_TEMP/lan-audio-stage" \
+              "$RUNNER_TEMP/release-evidence/artifacts/release/release-assets.sha256" release-ready
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: v2-release-ready
+          path: release-ready/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    if: inputs.operation == 'publish'
+    needs: [preflight, verify]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    # The repository should protect this environment with main-only deployment and reviewers.
+    environment: v2-production
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE: ${{ needs.preflight.outputs.source }}
+      TAG: ${{ needs.preflight.outputs.tag }}
+      EVIDENCE: ${{ needs.preflight.outputs.evidence }}
+      STAGE_RUN: ${{ needs.preflight.outputs.stage_run }}
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - name: Require configured reviewer protection and a main-only environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          endpoint="repos/$GITHUB_REPOSITORY/environments/v2-production"
+          metadata="$(mktemp -d "$RUNNER_TEMP/v2-production-metadata.XXXXXX")"
+          trap 'rm -f "$metadata"/environment.json "$metadata"/policies.json; rmdir "$metadata"' EXIT
+          if ! gh api --method GET -H 'X-GitHub-Api-Version: 2026-03-10' "$endpoint" > "$metadata/environment.json"; then
+            echo "::error::Cannot read the configured v2-production environment; do not start deployment."
+            exit 1
+          fi
+          if ! gh api --method GET -H 'X-GitHub-Api-Version: 2026-03-10' "$endpoint/deployment-branch-policies?per_page=100" > "$metadata/policies.json"; then
+            echo "::error::Cannot verify v2-production deployment branch policies."
+            exit 1
+          fi
+          python3 scripts/assert_v2_production_environment.py "$GITHUB_REF" \
+            "$metadata/environment.json" "$metadata/policies.json"
+      - name: Require immutable releases and active no-bypass tag protection
+        shell: bash
+        env:
+          SETTINGS_READER: ${{ secrets.LAN_AUDIO_RELEASE_SETTINGS_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$SETTINGS_READER"
+          GH_TOKEN="$SETTINGS_READER" gh api "repos/$GITHUB_REPOSITORY/immutable-releases" | jq -e '.enabled == true'
+          ruleset_id="$(GH_TOKEN="$SETTINGS_READER" gh api "repos/$GITHUB_REPOSITORY/rulesets" --paginate \
+            | jq -ser '[.[] | .[] | select(.name == "LAN Audio v2 immutable tags" and .target == "tag" and .enforcement == "active")] | if length == 1 then .[0].id else error("required tag ruleset unavailable") end')"
+          GH_TOKEN="$SETTINGS_READER" gh api "repos/$GITHUB_REPOSITORY/rulesets/$ruleset_id" | jq -e '
+            .target == "tag" and .enforcement == "active" and .bypass_actors == []
+            and (.conditions.ref_name.include | index("refs/tags/v2.*") != null)
+            and .conditions.ref_name.exclude == []
+            and ([.rules[].type] | (index("update") != null and index("deletion") != null))
+          '
+      - name: Publish only the verified bytes under the exact source tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name v2-release-ready --dir release-ready
+          python3 scripts/v2_release_assets.py verify "$TAG" release-ready
+
+          # Make the release a draft until its downloaded assets and tag both verify.
+          # Protected tags can't be updated or deleted; never move an existing tag.
+          ref_path="repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG"
+          check_tag() {
+            gh api "$ref_path" | jq -e --arg sha "$SOURCE" '.object.type == "commit" and .object.sha == $sha' >/dev/null
+          }
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release already exists (including drafts); do not overwrite it."
+            exit 1
+          fi
+          if ! gh api "$ref_path" >/dev/null 2>&1; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$SOURCE" >/dev/null
+          fi
+          check_tag
+          notes="$RUNNER_TEMP/lan-audio-release-notes.md"
+          {
+            printf '## LAN Audio %s\n\nWindows x64 and Linux x64 (Ubuntu 24.04 Debian package) senders; Android receiver APKs. macOS is experimental and not included.\n\nReviewed source: `%s`\n\nBuild stage: %s\n\n' "$TAG" "$SOURCE" "$STAGE_RUN"
+            if [[ "$TAG" == v2.0.0 ]]; then
+              echo 'Validation: two source-code reviews only; no automated or physical-device tests were run for this release. Android APKs use the established v1.23 signing key; the Windows installer has no Authenticode signature (matching v1.23).'
+              echo
+              echo '验证范围：两遍代码审查，未运行自动化或实体设备测试。Android APK 沿用 v1.23 签名密钥；Windows 安装包与 v1.23 一样无 Authenticode 签名。'
+            else
+              printf 'Physical acceptance evidence: `%s`\n' "$EVIDENCE"
+            fi
+            echo
+            echo 'See SHA256SUMS.txt for download integrity.'
+          } > "$notes"
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --target "$SOURCE" \
+            --title "LAN Audio $TAG" --notes-file "$notes" release-ready/*
+
+          downloaded="$RUNNER_TEMP/lan-audio-draft"
+          mkdir -p "$downloaded"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*' --dir "$downloaded"
+          python3 scripts/v2_release_assets.py verify "$TAG" "$downloaded" --approved release-ready
+          check_tag
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          check_tag
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isImmutable,url \
+            | jq -er 'select(.isDraft == false and .isImmutable == true) | .url'

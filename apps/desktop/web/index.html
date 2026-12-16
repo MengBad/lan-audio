@@ -153,8 +153,6 @@
         padding: 12px 14px;
         margin-bottom: 8px;
       }
-        margin-bottom: 8px;
-      }
       .card.hero-card { padding: 14px; }
       .card.is-hidden { display: none; }
       .section-title {
@@ -550,12 +548,16 @@
       }
 
     </style>
+    <link rel="stylesheet" href="dashboard-v2.css" />
   </head>
   <body>
-    <div class="app">
+    <main class="app">
       <!-- Header -->
       <div class="header">
-        <div class="title" id="title">LAN Audio</div>
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+          <h1 class="title" id="title">LAN Audio</h1>
+        </div>
         <div class="header-controls">
           <button type="button" class="theme-toggle" id="themeToggle"></button>
           <select class="lang-toggle" id="langSelect">
@@ -573,12 +575,16 @@
       </div>
 
       <!-- Hero: status + connection + primary action -->
-      <div class="card hero-card">
-        <div class="row-status">
-          <span id="statusDot" class="status-dot"></span>
-          <span id="statusHeadline"></span>
+      <section class="card hero-card" id="station" aria-labelledby="statusHeadline">
+        <div class="station-topline">
+          <span id="statusDot" class="status-dot" aria-hidden="true"></span>
+          <span class="station-transport" id="transportBadge"></span>
         </div>
-        <div class="addr" id="addrValue"></div>
+        <h2 id="statusHeadline" class="station-headline" aria-live="polite"></h2>
+        <div class="station-insights">
+          <span class="station-receivers" id="receiverCount"></span>
+          <span class="addr" id="addrValue"></span>
+        </div>
         <div class="addr" id="recommendedConnectionRow" style="display:none;"></div>
         <div class="usb-device-list" id="recentClientsList" style="display:none;"></div>
 
@@ -592,8 +598,9 @@
         </div>
 
         <!-- Primary action -->
-        <button class="primary" id="primaryActionBtn"></button>
-        <div class="muted" id="nextStep" style="margin-top:6px; text-align:center;"></div>
+        <button type="button" class="primary" id="primaryActionBtn" disabled aria-describedby="nextStep"></button>
+        <p class="muted next-step" id="nextStep"></p>
+        <p class="station-feedback" id="actionFeedback" aria-live="polite"></p>
 
         <!-- Error + guidance -->
         <div class="error-text" id="errorText"></div>
@@ -601,20 +608,17 @@
           <summary id="firewallGuideTitle"></summary>
           <pre id="firewallGuideBody"></pre>
         </details>
-      </div>
+      </section>
 
-      <!-- Latency chart (shown when streaming) -->
+      <!-- Chart is visible only when this capture backend reports a real sample. -->
       <div class="card is-hidden" id="latencyCard">
         <div class="latency-header">
           <div class="latency-header-left">
-            <span class="latency-title" id="latencyTitle">延迟</span>
-            <span class="legend-item"><span class="legend-dot" style="background:#00d4aa;box-shadow:0 0 4px rgba(0,212,170,0.5);"></span><span class="legend-text" id="latencyLegendCurrent">当前</span></span>
-            <span class="legend-item"><span class="legend-dash"></span><span class="legend-text" id="latencyLegendBefore">基线</span></span>
+            <span class="latency-title" id="latencyTitle">采集缓冲</span>
           </div>
           <span class="latency-value" id="latencyValue">--</span>
-          <span class="latency-value" id="lossValue" style="font-size:11px;color:var(--muted);margin-left:10px;display:none;"></span>
         </div>
-        <canvas id="latencyCanvas" width="440" height="70"></canvas>
+        <canvas id="latencyCanvas" width="440" height="70" aria-hidden="true"></canvas>
       </div>
 
       <!-- Mic / Virtual Device Status (hidden by default, shown when relevant) -->
@@ -634,24 +638,26 @@
       <div class="card is-hidden" id="volumeCard">
         <div class="section-title"><span class="sec-icon" data-icon="volume" aria-hidden="true"></span> <span id="volumeCardTitle"></span></div>
         <div class="control-row">
-          <span class="label" id="androidVolumeLabel"></span>
+          <label class="label" id="androidVolumeLabel" for="androidVolumeRange"></label>
           <input class="volume-slider" id="androidVolumeRange" type="range" min="0" max="100" step="1" />
           <span class="volume-value" id="androidVolumeValue">--%</span>
-          <button type="button" id="androidVolumeApplyBtn"></button>
+          <button class="copy-btn" type="button" id="androidVolumeApplyBtn"></button>
         </div>
       </div>
 
-      <!-- Settings (inline) -->
-      <div class="card">
+      <!-- Settings (secondary to the connection walkthrough) -->
+      <details class="card debug" id="settingsDetails">
+        <summary class="station-setting-summary" id="settingsSummary"></summary>
+        <div class="station-setting-content">
         <div class="field">
-          <span id="audioSourceLabel">音频源</span>
+          <label for="audioSourceSelect" id="audioSourceLabel">音频源</label>
           <select id="audioSourceSelect">
-            <option value="windows_loopback" data-i18n="loopback">系统音频</option>
+            <option value="system_audio" id="nativeSourceOption" data-i18n="loopback">系统音频</option>
             <option value="synthetic" data-i18n="synthetic">测试音</option>
           </select>
         </div>
         <div class="field">
-          <span id="codecLabelTop">编码</span>
+          <label for="codecSelect" id="codecLabelTop">编码</label>
           <select id="codecSelect">
             <option value="opus" data-i18n="opusExperimental">Opus</option>
             <option value="pcm16" data-i18n="pcm16">PCM16</option>
@@ -661,7 +667,7 @@
           <input type="checkbox" id="fallbackToggle" />
           <span id="fallbackLabel"></span>
         </label>
-        <label class="field-toggle">
+        <label class="field-toggle" id="windowsStartupField">
           <input type="checkbox" id="startWithWindowsToggle" />
           <span id="startWithWindowsLabel"></span>
         </label>
@@ -669,7 +675,8 @@
           <input type="checkbox" id="autoStartStreamingToggle" />
           <span id="autoStartStreamingLabel"></span>
         </label>
-      </div>
+        </div>
+      </details>
 
       <!-- USB Panel -->
       <div class="card" id="usbPanel">
@@ -731,7 +738,7 @@
             <button id="safeModeBtn" type="button"></button>
             <button id="exportDiagBtn" type="button"></button>
           </div>
-          <label class="field-toggle">
+          <label class="field-toggle" id="captureDumpField">
             <input type="checkbox" id="dumpToggle" />
             <span id="dumpLabel"></span>
           </label>
@@ -746,13 +753,14 @@
         </div>
       </details>
 
-    </div>
+    </main>
 
+    <script src="dashboard-runtime.js"></script>
     <script>
       const I18N = {
         zh: {
           title: 'LAN Audio',
-          subtitle: 'Windows 系统音频推送到 Android 手机',
+          subtitle: '将电脑的系统音频推送到 Android 手机',
           audioSourceLabel: '音频源',
           codecLabelTop: '编码',
           loopback: '系统音频',
@@ -815,7 +823,9 @@
           session_stopping: '服务停止中',
           session_error: '服务异常',
           session_stopped: '服务未启动',
-          source_windows_loopback: '系统音频',
+          source_windows_loopback: '系统音频（Windows）',
+          source_linux_loopback: '系统音频（Linux）',
+          source_macos_loopback: '系统音频（macOS）',
           source_synthetic: '测试音',
           data_plane_legacy_las1: 'Legacy LAS1',
           data_plane_v2_header: 'V2 Header',
@@ -828,9 +838,7 @@
           debugMetaVersion: '版本',
           debugMetaSession: '会话',
           debugMetaMode: '模式',
-          latencyTitle: '延迟',
-          latencyLegendBefore: '基线',
-          latencyLegendCurrent: '当前',
+          latencyTitle: '采集缓冲',
           healthStreamLabel: '推流',
           healthDevicesLabel: '设备',
           recentClientsLabel: '最近设备',
@@ -857,6 +865,24 @@
           peakRms: '峰值RMS',
           logSummaryLabel: '运行日志',
           settingsSectionTitle: '推流设置',
+          stationLoading: '正在读取状态',
+          stationIdle: '准备好发送音频',
+          stationStarting: '正在启动推流',
+          stationStopping: '正在停止推流',
+          stationProcessing: '正在应用更改',
+          stationWaiting: '等待手机连接',
+          stationConnecting: '正在与手机建立连接',
+          stationStreaming: '正在推流',
+          stationConnected: '手机已连接',
+          stationRecovering: '正在恢复连接',
+          stationError: '推流服务异常',
+          stationWaitingWifi: '打开 Android App，选择这台电脑或扫描连接码。',
+          stationWaitingUsb: '在 Android App 确认 USB 连接。未找到设备时请查看 USB 面板。',
+          stationPendingHint: '操作完成后会自动更新状态。',
+          stationConnectedHint: '电脑正在保持连接。还没出声？检查电脑有没有播放音频。',
+          stationReceivers: '{count} 台设备',
+          stationTransportWifi: 'Wi-Fi',
+          stationTransportUsb: 'USB',
           micCardTitle: '麦克风反向通道',
           logsSummary: '▸ 运行日志',
           groupTx: '发送',
@@ -902,7 +928,7 @@
         },
         en: {
           title: 'LAN Audio',
-          subtitle: 'Stream Windows system audio to Android devices',
+          subtitle: 'Stream computer system audio to Android devices',
           audioSourceLabel: 'Audio Source',
           codecLabelTop: 'Codec',
           loopback: 'System Audio',
@@ -965,7 +991,9 @@
           session_stopping: 'Service stopping',
           session_error: 'Service error',
           session_stopped: 'Service not started',
-          source_windows_loopback: 'System Audio',
+          source_windows_loopback: 'System Audio (Windows)',
+          source_linux_loopback: 'System Audio (Linux)',
+          source_macos_loopback: 'System Audio (macOS)',
           source_synthetic: 'Test Tone',
           data_plane_legacy_las1: 'Legacy LAS1',
           data_plane_v2_header: 'V2 Header',
@@ -978,9 +1006,7 @@
           debugMetaVersion: 'Version',
           debugMetaSession: 'Session',
           debugMetaMode: 'Mode',
-          latencyTitle: 'Latency',
-          latencyLegendBefore: 'Base',
-          latencyLegendCurrent: 'Now',
+          latencyTitle: 'Capture Buffer',
           healthStreamLabel: 'Stream',
           healthDevicesLabel: 'Devices',
           recentClientsLabel: 'Recent devices',
@@ -1007,6 +1033,24 @@
           peakRms: 'Peak RMS',
           logSummaryLabel: 'Runtime logs',
           settingsSectionTitle: 'Streaming Settings',
+          stationLoading: 'Reading service status',
+          stationIdle: 'Ready to send audio',
+          stationStarting: 'Starting the stream',
+          stationStopping: 'Stopping the stream',
+          stationProcessing: 'Applying changes',
+          stationWaiting: 'Waiting for your phone',
+          stationConnecting: 'Connecting to your phone',
+          stationStreaming: 'Streaming audio',
+          stationConnected: 'Phone connected',
+          stationRecovering: 'Restoring the connection',
+          stationError: 'Streaming service error',
+          stationWaitingWifi: 'Open the Android app and select this PC, or scan its connection code.',
+          stationWaitingUsb: 'Confirm the USB connection in the Android app. Check the USB panel if no device appears.',
+          stationPendingHint: 'The status updates when this action finishes.',
+          stationConnectedHint: 'This PC is connected. If you hear nothing, check that the PC is playing audio.',
+          stationReceivers: 'Devices: {count}',
+          stationTransportWifi: 'Wi-Fi',
+          stationTransportUsb: 'USB',
           micCardTitle: 'Mic Reverse Channel',
           logsSummary: '▸ Runtime Logs',
           groupTx: 'Send',
@@ -1068,6 +1112,7 @@
           resolved = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
         }
         document.documentElement.setAttribute('data-theme', resolved);
+        window.dispatchEvent(new Event('dashboard-theme-change'));
       }
       function themeLabel() {
         return state.theme === 'auto' ? t('themeAuto') : state.theme === 'light' ? t('themeLight') : t('themeDark');
@@ -1083,7 +1128,11 @@
         snapshot: null,
         busy: false,
         adbDevices: [],
-        lastAdbRefreshAt: 0,
+        lastAdbRefreshAt: null,
+        paintedUsbList: null,
+        paintedRecentClients: null,
+        paintedLogs: null,
+        feedbackTimer: 0,
         qrKey: '',
         volumeSetpoint: null,
         lastVolumeSetpointAt: 0,
@@ -1271,41 +1320,61 @@
         return `[${hh}:${mm}:${ss}] ${m[2]}`;
       }
 
-      function getMainAction(snapshot) {
-        if (!snapshot) return { action: null, label: t('busy'), stop: false };
-        if (state.busy || snapshot.service_status === 'starting' || snapshot.service_status === 'stopping') {
-          return { action: null, label: t('busy'), stop: false };
-        }
-        if (snapshot.service_status === 'not_started' || snapshot.service_status === 'error') {
-          return { action: 'start', label: t('start'), stop: false };
-        }
-        return { action: 'stop', label: t('stop'), stop: true };
+      function setChangedText(el, value) {
+        if (el.textContent !== value) el.textContent = value;
       }
 
-      function buildHeadline(snapshot) {
-        const stateText = t(`state_${snapshot.service_status}`);
-        if (snapshot.connected_devices > 0) {
-          return trf('headlineWithDevice', { state: stateText, count: snapshot.connected_devices });
-        }
-        return trf('headlineNoDevice', { state: stateText });
+      function renderStation(snapshot) {
+        const view = LanAudioDashboard.describeConnection(snapshot, state.busy);
+        const station = document.getElementById('station');
+        station.dataset.tone = view.tone;
+        document.getElementById('statusDot').className = `status-dot ${
+          { live: 'running', ready: 'running', busy: 'busy', error: 'error' }[view.tone] || ''
+        }`;
+        const titleKey = 'station' + view.status[0].toUpperCase() + view.status.slice(1);
+        setChangedText(document.getElementById('statusHeadline'), t(titleKey));
+        setChangedText(document.getElementById('transportBadge'),
+          snapshot ? t(view.transport === 'usb' ? 'stationTransportUsb' : 'stationTransportWifi') : '');
+        setChangedText(document.getElementById('receiverCount'),
+          snapshot ? trf('stationReceivers', { count: view.devices }) : '');
+        setChangedText(document.getElementById('addrValue'), snapshot?.connect_address || '');
+
+        const primary = document.getElementById('primaryActionBtn');
+        primary.dataset.action = view.action || '';
+        primary.disabled = !view.action;
+        primary.className = `primary${view.action === 'stop' ? ' stop' : ''}`;
+        setChangedText(primary, t(view.action || 'busy'));
+
+        let hint = 'stationPendingHint';
+        if (view.status === 'idle' || view.status === 'error') hint = 'nextStart';
+        if (view.status === 'waiting') hint = view.transport === 'usb' ? 'stationWaitingUsb' : 'stationWaitingWifi';
+        if (view.status === 'streaming') hint = 'nextStop';
+        if (view.status === 'connected') hint = 'stationConnectedHint';
+        setChangedText(document.getElementById('nextStep'), t(hint));
       }
 
-      async function refreshAdbDevices(force = false) {
-        const now = Date.now();
-        const shouldRefresh =
-          force ||
-          !state.snapshot ||
-          state.snapshot.transport_mode === 'usb' ||
-          now - state.lastAdbRefreshAt >= 15000;
-        if (!shouldRefresh) {
-          return;
-        }
+      function showFeedback(text, duration = 2400) {
+        const feedback = document.getElementById('actionFeedback');
+        clearTimeout(state.feedbackTimer);
+        feedback.textContent = text;
+        state.feedbackTimer = setTimeout(() => { feedback.textContent = ''; }, duration);
+      }
+
+      const readAdbDevices = LanAudioDashboard.createRefreshGate(async () => {
         try {
           state.adbDevices = await tauriInvoke('list_adb_devices');
-          state.lastAdbRefreshAt = now;
         } catch {
           state.adbDevices = [];
-          state.lastAdbRefreshAt = now;
+        }
+        state.lastAdbRefreshAt = Date.now();
+        if (state.snapshot) renderUsbPanel(state.snapshot);
+      });
+
+      async function refreshAdbDevices(force = false) {
+        const previous = state.lastAdbRefreshAt;
+        const intervalMs = state.snapshot?.transport_mode === 'usb' ? 5000 : 15000;
+        if (force || previous === null || Date.now() - previous >= intervalMs) {
+          await readAdbDevices();
         }
       }
 
@@ -1326,7 +1395,13 @@
           `ws tcp:${snapshot.ws_port} · data tcp:${snapshot.udp_port}`;
 
         const list = document.getElementById('usbDeviceList');
-        list.innerHTML = '';
+        const key = JSON.stringify([state.lang, state.adbDevices]);
+        if (state.paintedUsbList === key) {
+          for (const btn of list.querySelectorAll('button')) btn.disabled = state.busy;
+          return;
+        }
+        state.paintedUsbList = key;
+        list.replaceChildren();
         if (!state.adbDevices || state.adbDevices.length === 0) {
           const row = document.createElement('div');
           row.className = 'usb-meta';
@@ -1376,6 +1451,8 @@
       function renderText() {
         document.documentElement.lang = state.lang === 'zh' ? 'zh-CN' : 'en';
         document.getElementById('title').textContent = t('title');
+        document.getElementById('settingsSummary').textContent = t('settingsSectionTitle');
+        renderStation(state.snapshot);
         const themeToggle = document.getElementById('themeToggle');
         if (themeToggle) {
           themeToggle.textContent = themeLabel();
@@ -1406,8 +1483,6 @@
         document.getElementById('dataPlaneLabel').textContent = t('debugMetaDataPlane');
         document.getElementById('codecLabel').textContent = t('debugMetaCodec');
         document.getElementById('latencyTitle').textContent = t('latencyTitle');
-        document.getElementById('latencyLegendBefore').textContent = t('latencyLegendBefore');
-        document.getElementById('latencyLegendCurrent').textContent = t('latencyLegendCurrent');
         document.getElementById('protocolLabel').textContent = t('debugMetaProtocol');
         document.getElementById('versionLabel').textContent = t('debugMetaVersion');
         document.getElementById('sessionLabel').textContent = t('debugMetaSession');
@@ -1441,33 +1516,21 @@
         state.snapshot = snapshot;
         const runtime = runtimeSnapshot(snapshot);
         const runtimeMetrics = runtime.metrics || {};
-        const main = getMainAction(snapshot);
-
-        // Status dot + headline
-        const dot = document.getElementById('statusDot');
-        dot.className = 'status-dot';
-        if (snapshot.service_status === 'running') dot.classList.add('running');
-        else if (snapshot.service_status === 'error') dot.classList.add('error');
-        else if (snapshot.service_status === 'starting' || snapshot.service_status === 'stopping') dot.classList.add('busy');
-        document.getElementById('statusHeadline').textContent = buildHeadline(snapshot);
-
-        // Address
-        document.getElementById('addrValue').textContent = snapshot.connect_address || '';
-
-        // Primary button
-        const primary = document.getElementById('primaryActionBtn');
-        primary.textContent = main.label;
-        primary.disabled = !main.action;
-        const isBusy = snapshot.service_status === 'starting' || snapshot.service_status === 'stopping';
-        primary.className = `primary${main.stop ? ' stop' : ''}${isBusy ? ' loading' : ''}`;
-        primary.dataset.action = main.action || '';
-
-        // Next-step hint
-        const nextStep = document.getElementById('nextStep');
-        if (nextStep) nextStep.textContent = main.action === 'start' ? t('nextStart') : t('nextStop');
+        renderStation(snapshot);
 
         // Settings <select> reflect current snapshot
         const sourceSelect = document.getElementById('audioSourceSelect');
+        const nativeType = snapshot.native_audio_source ||
+          (snapshot.audio_source !== 'synthetic' ? snapshot.audio_source : 'system_audio');
+        const nativeSource = document.getElementById('nativeSourceOption');
+        if (nativeSource.value !== nativeType) nativeSource.value = nativeType;
+        nativeSource.hidden = nativeType === 'synthetic';
+        nativeSource.disabled = nativeType === 'synthetic';
+        setChangedText(nativeSource, nativeType === 'system_audio' ? t('loopback') : sourceName(nativeType));
+        const isWindows = nativeType === 'windows_loopback';
+        for (const id of ['windowsStartupField', 'captureDumpField']) {
+          document.getElementById(id).classList.toggle('platform-hidden', !isWindows);
+        }
         if (sourceSelect.value !== snapshot.audio_source) {
           sourceSelect.value = snapshot.audio_source;
         }
@@ -1514,15 +1577,104 @@
         // Recent clients (up to 4), one short line each
         const clientsBox = document.getElementById('recentClientsList');
         const clients = Array.isArray(snapshot.recent_clients) ? snapshot.recent_clients.slice(0, 4) : [];
-        clientsBox.innerHTML = '';
-        clientsBox.style.display = clients.length ? 'grid' : 'none';
-        clients.forEach((client) => {
-          const line = document.createElement('div');
-          line.className = 'usb-row';
-          line.textContent = String(client);
-          clientsBox.appendChild(line);
-        });
+        const clientsKey = JSON.stringify(clients);
+        if (clientsKey !== state.paintedRecentClients) {
+          state.paintedRecentClients = clientsKey;
+          clientsBox.style.display = clients.length ? 'grid' : 'none';
+          clientsBox.replaceChildren(...clients.map((client) => {
+            const line = document.createElement('div');
+            line.className = 'usb-row';
+            line.textContent = String(client);
+            return line;
+          }));
+        }
 
+        renderDiagnostics(snapshot);
+        // Do not rebuild hidden logs or discard identical nodes and scroll state.
+        renderLogs(snapshot);
+
+        // Mic / virtual device status
+        const micCard = document.getElementById('micCard');
+        const micStatus = document.getElementById('micStatusText');
+        const micWarningRow = document.getElementById('micWarningRow');
+        const micWarningText = document.getElementById('micWarningText');
+        const micHelpText = document.getElementById('micHelpText');
+        const showMic = isWindows && (snapshot.mic_active || snapshot.virtual_device_warning || snapshot.virtual_device_detected);
+        micCard.classList.toggle('is-hidden', !showMic);
+        if (snapshot.mic_active) {
+          micStatus.textContent = `活跃 · ${snapshot.mic_peak_db?.toFixed(0) ?? '-'} dB`;
+          micStatus.style.color = 'var(--accent)';
+        } else {
+          micStatus.textContent = state.lang === 'zh' ? '未激活' : 'Inactive';
+          micStatus.style.color = '';
+        }
+        if (snapshot.virtual_device_warning) {
+          micWarningRow.style.display = 'block';
+          micWarningText.textContent = snapshot.virtual_device_warning;
+          micHelpText.style.display = 'block';
+        } else if (snapshot.virtual_device_detected) {
+          micWarningRow.style.display = 'none';
+          micHelpText.style.display = 'none';
+        }
+
+        // Android volume: show backend-reported value; allow opt-in command when service is running
+        const volumeCard = document.getElementById('volumeCard');
+        volumeCard.classList.toggle('is-hidden', state.busy ? !state.snapshot : false);
+        const volumeRange = document.getElementById('androidVolumeRange');
+        const volumeValue = document.getElementById('androidVolumeValue');
+        const reportedVolume = Math.max(0, Math.min(100, Number(snapshot.android_volume_pct) || 0));
+        if (state.volumeSetpoint !== null && Date.now() - state.lastVolumeSetpointAt > 2000) {
+          state.volumeSetpoint = null;
+        }
+        if (state.volumeSetpoint === null && volumeRange !== document.activeElement) {
+          volumeRange.value = String(reportedVolume);
+        }
+        volumeValue.textContent = `${state.volumeSetpoint ?? reportedVolume}%`;
+
+        // media session / remote control availability is derived from the connected device count
+        const rcValue = document.getElementById('remoteControlValue');
+        const hasRemoteControl = snapshot.service_status === 'running' && snapshot.connected_devices > 0;
+        rcValue.textContent = t(hasRemoteControl ? 'remoteControlAvailable' : 'remoteControlUnavailable');
+
+        // Latency chart only when service is running
+        const latencyCard = document.getElementById('latencyCard');
+        latencyCard.classList.toggle('is-hidden', LanAudioDashboard.readBufferSample(snapshot) === null);
+
+        // Disable controls during busy
+        const disabled = state.busy;
+        document.getElementById('audioSourceSelect').disabled = disabled;
+        document.getElementById('codecSelect').disabled = disabled;
+        document.getElementById('fallbackToggle').disabled = disabled;
+        document.getElementById('dumpToggle').disabled = disabled;
+        document.getElementById('startWithWindowsToggle').disabled = disabled;
+        document.getElementById('autoStartStreamingToggle').disabled = disabled;
+        document.getElementById('androidVolumeRange').disabled = disabled || snapshot.service_status !== 'running';
+        document.getElementById('androidVolumeApplyBtn').disabled = disabled || snapshot.service_status !== 'running';
+        document.getElementById('safeModeBtn').disabled = disabled;
+        document.getElementById('copyAddrBtn').disabled = disabled || !snapshot.connect_address;
+        document.getElementById('usbRefreshBtn').disabled = disabled;
+        document.getElementById('usbDisableBtn').disabled = disabled || snapshot.transport_mode !== 'usb';
+        document.getElementById('exportDiagBtn').disabled = disabled;
+        document.getElementById('updateBannerBtn').disabled = disabled
+          || (bannerPriority === 'update' && !state.updateReleaseUrl);
+
+        // QR
+        renderConnectionQr(snapshot);
+        renderUsbPanel(snapshot);
+      }
+
+      function renderDiagnosticRows(id, rows) {
+        const el = document.getElementById(id);
+        rows.forEach(([label, value], index) => {
+          if (!el.children[index]) el.appendChild(document.createElement('div'));
+          setChangedText(el.children[index], `${label}: ${value ?? '-'}`);
+        });
+      }
+
+      function renderDiagnostics(snapshot) {
+        if (!document.getElementById('debugDetails').open) return;
+        const runtime = runtimeSnapshot(snapshot);
+        const runtimeMetrics = runtime.metrics || {};
         // Debug-meta values
         document.getElementById('sessionValue').textContent =
           t(`session_${runtime.state}`) || runtime.state || snapshot.session_status || '';
@@ -1572,143 +1724,49 @@
         // Debug groups (compact)
         const m = snapshot.metrics || {};
 
-        document.getElementById('debugTx').innerHTML =
-          `<div>${t('txPackets')}: ${num(m.tx_packets)}</div>` +
-          `<div>${t('txBytes')}: ${num(m.tx_bytes)}</div>` +
-          `<div>${t('activeSessions')}: ${num(m.active_sessions)}</div>` +
-          `<div>${t('bufferedMs')}: ${num(runtimeMetrics.buffered_ms)}</div>` +
-          `<div>${t('captureUnderruns')}: ${num(runtimeMetrics.underrun)}</div>` +
-          `<div>${t('latePackets')}: ${num(runtimeMetrics.late_packets)}</div>` +
-          `<div>${t('droppedPackets')}: ${num(runtimeMetrics.dropped_packets)}</div>`;
+        renderDiagnosticRows('debugTx', [
+          [t('txPackets'), num(m.tx_packets)], [t('txBytes'), num(m.tx_bytes)],
+          [t('activeSessions'), num(m.active_sessions)], [t('bufferedMs'), num(runtimeMetrics.buffered_ms)],
+          [t('captureUnderruns'), num(runtimeMetrics.underrun)], [t('latePackets'), num(runtimeMetrics.late_packets)],
+          [t('droppedPackets'), num(runtimeMetrics.dropped_packets)],
+        ]);
+        renderDiagnosticRows('debugCapture', [
+          [t('captureFrames'), num(m.capture_frames)], [t('captureErrors'), num(m.capture_read_errors)],
+          [t('captureSource'), m.current_audio_source], [t('peakRms'), m.capture_last_peak],
+          [t('rttMs'), num(runtimeMetrics.rtt_ms)], [t('reconnectCount'), num(runtimeMetrics.reconnect_count)],
+          [t('decodeErrors'), num(runtimeMetrics.decode_errors)], [t('sinkWriteGap'), num(runtimeMetrics.sink_write_gap_ms_p95)],
+        ]);
+        renderDiagnosticRows('debugState', [
+          [t('serviceStatus'), snapshot.service_status],
+          [t('sessionStatus'), runtime.state || snapshot.session_status],
+          [t('protocol'), `v${snapshot.protocol_version}`], [t('version'), snapshot.version],
+          [t('audioSource'), snapshot.audio_source], [t('dataPlane'), runtime.data_plane || snapshot.data_plane_format],
+          [t('mode'), runtime.mode || snapshot.current_audio_mode],
+          [t('codec'), runtime.effective_codec || snapshot.effective_codec],
+          [t('captureDevice'), m.capture_device_name], [t('sampleRate'), m.capture_sample_rate],
+          [t('channels'), m.capture_channels],
+        ]);
+      }
 
-        const captureLines = [
-          `<div>${t('captureFrames')}: ${num(m.capture_frames)}</div>`,
-          `<div>${t('captureErrors')}: ${num(m.capture_read_errors)}</div>`,
-          m.current_audio_source ? `<div>${t('captureSource')}: ${m.current_audio_source}</div>` : '',
-          typeof m.capture_last_peak === 'number' ? `<div>${t('peakRms')}: ${m.capture_last_peak}</div>` : '',
-          `<div>${t('rttMs')}: ${num(runtimeMetrics.rtt_ms)}</div>`,
-          `<div>${t('reconnectCount')}: ${num(runtimeMetrics.reconnect_count)}</div>`,
-          `<div>${t('decodeErrors')}: ${num(runtimeMetrics.decode_errors)}</div>`,
-          `<div>${t('sinkWriteGap')}: ${num(runtimeMetrics.sink_write_gap_ms_p95)}</div>`,
-        ];
-        document.getElementById('debugCapture').innerHTML = captureLines.join('');
-        document.getElementById('debugState').innerHTML =
-          `<div>${t('serviceStatus')}: ${snapshot.service_status}</div>` +
-          `<div>${t('sessionStatus')}: ${runtime.state || snapshot.session_status || '-'}</div>` +
-          `<div>${t('protocol')}: v${snapshot.protocol_version}</div>` +
-          `<div>${t('version')}: ${snapshot.version || '-'}</div>` +
-          `<div>${t('audioSource')}: ${snapshot.audio_source}</div>` +
-          `<div>${t('dataPlane')}: ${runtime.data_plane || snapshot.data_plane_format}</div>` +
-          `<div>${t('mode')}: ${runtime.mode || snapshot.current_audio_mode || '-'}</div>` +
-          `<div>${t('codec')}: ${runtime.effective_codec || snapshot.effective_codec || '-'}</div>` +
-          `<div>${t('captureDevice')}: ${m.capture_device_name ?? '-'}</div>` +
-          `<div>${t('sampleRate')}: ${m.capture_sample_rate ?? '-'}</div>` +
-          `<div>${t('channels')}: ${m.capture_channels ?? '-'}</div>`;
-
-        // Logs (last 50)
+      function renderLogs(snapshot) {
+        if (!document.getElementById('logsDetails').open) return;
+        const tail = Array.isArray(snapshot.logs) ? snapshot.logs.slice(-50) : [];
+        const key = JSON.stringify(tail);
+        if (state.paintedLogs === key) return;
+        state.paintedLogs = key;
         const logPane = document.getElementById('logPane');
-        logPane.innerHTML = '';
-        const logs = snapshot.logs || [];
-        const tail = logs.slice(Math.max(0, logs.length - 50));
-        tail.forEach((line) => {
-          const div = document.createElement('div');
-          div.className = 'log-line';
-          div.textContent = formatLogLine(line);
-          logPane.appendChild(div);
-        });
-
-        // Mic / virtual device status
-        const micCard = document.getElementById('micCard');
-        const micStatus = document.getElementById('micStatusText');
-        const micWarningRow = document.getElementById('micWarningRow');
-        const micWarningText = document.getElementById('micWarningText');
-        const micHelpText = document.getElementById('micHelpText');
-        const showMic = snapshot.mic_active || snapshot.virtual_device_warning || snapshot.virtual_device_detected;
-        micCard.classList.toggle('is-hidden', !showMic);
-        if (snapshot.mic_active) {
-          micStatus.textContent = `活跃 · ${snapshot.mic_peak_db?.toFixed(0) ?? '-'} dB`;
-          micStatus.style.color = 'var(--accent)';
-        } else {
-          micStatus.textContent = state.lang === 'zh' ? '未激活' : 'Inactive';
-          micStatus.style.color = '';
-        }
-        if (snapshot.virtual_device_warning) {
-          micWarningRow.style.display = 'block';
-          micWarningText.textContent = snapshot.virtual_device_warning;
-          micHelpText.style.display = 'block';
-        } else if (snapshot.virtual_device_detected) {
-          micWarningRow.style.display = 'none';
-          micHelpText.style.display = 'none';
-        }
-
-        // Android volume: show backend-reported value; allow opt-in command when service is running
-        const volumeCard = document.getElementById('volumeCard');
-        volumeCard.classList.toggle('is-hidden', state.busy ? !state.snapshot : false);
-        const volumeRange = document.getElementById('androidVolumeRange');
-        const volumeValue = document.getElementById('androidVolumeValue');
-        const reportedVolume = Math.max(0, Math.min(100, Number(snapshot.android_volume_pct) || 0));
-        if (state.volumeSetpoint === null || Date.now() - state.lastVolumeSetpointAt > 2000) {
-          volumeRange.value = String(reportedVolume);
-        }
-        volumeValue.textContent = `${state.volumeSetpoint ?? reportedVolume}%`;
-
-        // media session / remote control availability is derived from the connected device count
-        const rcValue = document.getElementById('remoteControlValue');
-        const hasRemoteControl = snapshot.service_status === 'running' && snapshot.connected_devices > 0;
-        rcValue.textContent = t(hasRemoteControl ? 'remoteControlAvailable' : 'remoteControlUnavailable');
-
-        // Latency chart only when service is running
-        const latencyCard = document.getElementById('latencyCard');
-        latencyCard.classList.toggle('is-hidden', snapshot.service_status !== 'running');
-
-        // Loss indicator next to latency value
-        const lossEl = document.getElementById('lossValue');
-        if (lossEl) {
-          const txPackets = num(m.tx_packets);
-          const totalLoss = num(runtimeMetrics.dropped_packets) + num(runtimeMetrics.late_packets);
-          // Show loss only when the backend actually sent packets.
-          if (snapshot.service_status === 'running' && txPackets > 0) {
-            const lossPct = (totalLoss / txPackets) * 100;
-            lossEl.textContent = `${t('lossLabel')} ${lossPct.toFixed(1)}%`;
-            lossEl.style.display = 'inline';
-            if (lossPct <= 0) {
-              lossEl.style.color = 'var(--accent)';
-            } else if (lossPct <= 5) {
-              lossEl.style.color = 'var(--warn)';
-            } else {
-              lossEl.style.color = 'var(--error)';
-            }
-          } else {
-            lossEl.style.display = 'none';
-            lossEl.textContent = '';
-          }
-        }
-
-        // Disable controls during busy
-        const disabled = state.busy;
-        document.getElementById('audioSourceSelect').disabled = disabled;
-        document.getElementById('codecSelect').disabled = disabled;
-        document.getElementById('fallbackToggle').disabled = disabled;
-        document.getElementById('dumpToggle').disabled = disabled;
-        document.getElementById('androidVolumeRange').disabled = disabled || snapshot.service_status !== 'running';
-        document.getElementById('androidVolumeApplyBtn').disabled = disabled || snapshot.service_status !== 'running';
-        document.getElementById('safeModeBtn').disabled = disabled;
-        document.getElementById('copyAddrBtn').disabled = disabled || !snapshot.connect_address;
-        document.getElementById('usbRefreshBtn').disabled = disabled;
-        document.getElementById('usbDisableBtn').disabled = disabled || snapshot.transport_mode !== 'usb';
-        document.getElementById('exportDiagBtn').disabled = disabled;
-        document.getElementById('updateBannerBtn').disabled = disabled
-          || (bannerPriority === 'update' && !state.updateReleaseUrl);
-
-        // QR
-        renderConnectionQr(snapshot);
-        renderUsbPanel(snapshot);
+        logPane.replaceChildren(...tail.map((line) => {
+          const el = document.createElement('div');
+          el.className = 'log-line';
+          el.textContent = formatLogLine(String(line));
+          return el;
+        }));
       }
 
       async function renderConnectionQr(snapshot) {
         const panel = document.getElementById('qrPanel');
         const uri = `lan-audio://${snapshot.local_ip}:${snapshot.ws_port}`;
-        if (snapshot.service_status !== 'running') {
+        if (snapshot.service_status !== 'running' || snapshot.transport_mode === 'usb') {
           panel.classList.remove('visible');
           state.qrKey = '';
           document.getElementById('qrCode').innerHTML = '';
@@ -1718,31 +1776,46 @@
         if (state.qrKey === uri) return;
         state.qrKey = uri;
         try {
-          document.getElementById('qrCode').innerHTML = await tauriInvoke('get_connection_qr_svg');
+          const svg = await tauriInvoke('get_connection_qr_svg');
+          if (state.qrKey === uri) document.getElementById('qrCode').innerHTML = svg;
         } catch (error) {
-          document.getElementById('qrCode').textContent = String(error);
+          if (state.qrKey === uri) {
+            document.getElementById('qrCode').textContent = String(error);
+            state.qrKey = '';
+          }
         }
       }
 
-      async function refresh() {
+      const refresh = LanAudioDashboard.createRefreshGate(async () => {
         try {
-          await refreshAdbDevices();
           const snapshot = await tauriInvoke('get_desktop_snapshot');
           renderSnapshot(snapshot);
+          latencyChart.observe(snapshot);
+          if (!document.hidden) void refreshAdbDevices();
         } catch (error) {
           setErrorText(String(error));
         }
-      }
+      });
 
       async function call(command, payload) {
+        if (state.busy) return false;
         state.busy = true;
         if (state.snapshot) renderSnapshot(state.snapshot);
+        let failure = null;
         try {
           await tauriInvoke(command, payload);
+        } catch (error) {
+          failure = String(error);
         } finally {
-          state.busy = false;
-          await refresh();
+          try {
+            await refresh({ afterCurrent: true });
+          } finally {
+            state.busy = false;
+            if (state.snapshot) renderSnapshot(state.snapshot);
+          }
         }
+        if (failure !== null) setErrorText(failure);
+        return failure === null;
       }
 
       // Derive data plane from codec: opus -> v2_header, pcm16 -> legacy_las1.
@@ -1760,7 +1833,7 @@
             audio_source: audioSource,
             data_plane_format: dataPlane,
             codec_selection: codec,
-            allow_loopback_v2_header_gray: false,
+            allow_loopback_v2_header_gray: dataPlane === 'v2_header',
             fallback_to_synthetic: document.getElementById('fallbackToggle').checked,
             capture_dump_wav: document.getElementById('dumpToggle').checked,
             start_with_windows: document.getElementById('startWithWindowsToggle').checked,
@@ -1775,14 +1848,11 @@
         state.volumeSetpoint = pct;
         state.lastVolumeSetpointAt = Date.now();
         // Tauri command args may be normalized to camelCase; send both keys so the existing snake_case backend command binds on either convention.
-        await call('set_android_volume', { volume_pct: pct, volumePct: pct });
-        const headline = document.getElementById('statusHeadline');
-        const original = headline.textContent;
-        headline.textContent = trf('volumeApplied', { pct });
-        setTimeout(() => {
-          if (state.snapshot) headline.textContent = buildHeadline(state.snapshot);
-          else headline.textContent = original;
-        }, 1600);
+        if (await call('set_android_volume', { volume_pct: pct, volumePct: pct })) {
+          showFeedback(trf('volumeApplied', { pct }));
+        } else {
+          state.volumeSetpoint = null;
+        }
       }
 
       async function toggleSafeMode() {
@@ -1801,10 +1871,7 @@
         if (!state.snapshot) return;
         try {
           await navigator.clipboard.writeText(state.snapshot.connect_address);
-          const btn = document.getElementById('copyAddrBtn');
-          const original = btn.textContent;
-          btn.textContent = t('copied');
-          setTimeout(() => { btn.textContent = original; }, 1200);
+          showFeedback(t('copied'));
         } catch {
           setErrorText(state.snapshot.connect_address);
         }
@@ -1814,13 +1881,7 @@
         try {
           const path = await tauriInvoke('export_support_bundle');
           setErrorText('');
-          const headline = document.getElementById('statusHeadline');
-          const original = headline.textContent;
-          headline.textContent = trf('exportDiagDone', { path });
-          setTimeout(() => {
-            if (state.snapshot) headline.textContent = buildHeadline(state.snapshot);
-            else headline.textContent = original;
-          }, 2400);
+          showFeedback(trf('exportDiagDone', { path }));
         } catch (error) {
           setErrorText(String(error));
         }
@@ -1899,51 +1960,25 @@
           await refresh();
         });
         document.getElementById('usbDisableBtn').addEventListener('click', disableUsbMode);
+        document.getElementById('logsDetails').addEventListener('toggle', () => {
+          if (state.snapshot) renderLogs(state.snapshot);
+        });
+        document.getElementById('debugDetails').addEventListener('toggle', () => {
+          if (state.snapshot) renderDiagnostics(state.snapshot);
+        });
       }
 
       // ---------- Latency comparison chart ----------
       const latencyChart = (() => {
-        const REFRESH_MS = 500;
-        const WINDOW_S = 60;
-        const MAX_SAMPLES = Math.floor((WINDOW_S * 1000) / REFRESH_MS);
-        const baseline = [];
+        const MAX_SAMPLES = 30; // Approximately one minute at the visible polling rate.
         const current = [];
+        let sampleKey = null;
         let canvasEl = null;
-        let timer = null;
-
-        function modeBaseline(modeId) {
-          switch (modeId) {
-            case 'ultra_low_latency': return 64;
-            case 'low_latency': return 110;
-            case 'high_quality': return 320;
-            default: return 180;
-          }
-        }
-
-        function pushSample(list, value) {
-          const v = (typeof value === 'number' && isFinite(value)) ? value : (list.length ? list[list.length - 1] : 0);
-          list.push(v);
-          while (list.length > MAX_SAMPLES) list.shift();
-        }
-
-        function readCurrentMs(snapshot) {
-          if (!snapshot || snapshot.service_status !== 'running') return null;
-          const runtime = snapshot.service_snapshot || {};
-          const metrics = runtime.metrics || {};
-          if (typeof metrics.buffered_ms === 'number') return metrics.buffered_ms;
-          if (typeof metrics.total_buffered_ms === 'number') return metrics.total_buffered_ms;
-          return null;
-        }
-
-        function readBaselineMs(snapshot) {
-          if (!snapshot || snapshot.service_status !== 'running') return null;
-          const runtime = snapshot.service_snapshot || {};
-          return modeBaseline(runtime.mode || 'balanced');
-        }
 
         function draw() {
-          if (!canvasEl) return;
+          if (!canvasEl || document.hidden || canvasEl.getClientRects().length === 0) return;
           const ctx = canvasEl.getContext('2d');
+          if (!ctx) return;
           const dpr = window.devicePixelRatio || 1;
           const cssW = canvasEl.clientWidth || 440;
           const cssH = canvasEl.clientHeight || 70;
@@ -1959,8 +1994,6 @@
 
           // Auto-scale Y.
           let mx = 50;
-          const baseVal = baseline.length ? baseline[baseline.length - 1] : 0;
-          if (baseVal > mx) mx = baseVal;
           for (const v of current) if (v > mx) mx = v;
           const maxVal = Math.min(1000, Math.max(50, mx * 1.2));
 
@@ -1985,32 +2018,14 @@
             }
           }
 
-          // Dashed baseline
-          if (baseVal > 0) {
-            const baseY = plot.y + plot.h * (1 - Math.min(1, baseVal / maxVal));
-            ctx.setLineDash([4, 3]);
-            ctx.strokeStyle = hexWithAlpha(cssVar('--info', '#60A5FA'), 0.7);
-            ctx.lineWidth = 1.2;
-            ctx.beginPath();
-            ctx.moveTo(plot.x, baseY);
-            ctx.lineTo(plot.x + plot.w, baseY);
-            ctx.stroke();
-            ctx.setLineDash([]);
-            ctx.font = '9px "SF Mono", Consolas, monospace';
-            ctx.fillStyle = hexWithAlpha(cssVar('--info', '#60A5FA'), 0.8);
-            const label = String(Math.round(baseVal));
-            const lw = ctx.measureText(label).width;
-            ctx.fillText(label, plot.x + plot.w - lw, baseY - 3);
-          }
-
           // Current series
           drawSmoothSeries(ctx, plot, current, cssVar('--teal', '#00d4aa'), maxVal);
 
           // Update real-time value display
           const valueEl = document.getElementById('latencyValue');
           if (valueEl) {
-            const latest = current.length ? current[current.length - 1] : 0;
-            valueEl.textContent = latest > 0 ? `${Math.round(latest)}ms` : '--';
+            const latest = current[current.length - 1];
+            setChangedText(valueEl, latest === undefined ? '--' : `${Math.round(latest)} ms`);
           }
         }
 
@@ -2098,21 +2113,30 @@
           return `rgba(${r},${g},${b},${alpha})`;
         }
 
-        function tick() {
-          pushSample(current, readCurrentMs(state.snapshot));
-          pushSample(baseline, readBaselineMs(state.snapshot));
+        function observe(snapshot) {
+          const mode = snapshot.service_snapshot?.mode || snapshot.current_audio_mode || 'balanced';
+          const value = LanAudioDashboard.readBufferSample(snapshot);
+          const key = value === null ? null : `${snapshot.transport_mode}:${mode}`;
+          if (sampleKey !== key) {
+            current.length = 0;
+            sampleKey = key;
+          }
+          if (value === null || document.hidden) return;
+          current.push(value);
+          if (current.length > MAX_SAMPLES) current.shift();
           draw();
         }
 
         function start() {
           canvasEl = document.getElementById('latencyCanvas');
-          if (!canvasEl) return;
-          if (timer) clearInterval(timer);
-          timer = setInterval(tick, REFRESH_MS);
-          tick();
+          window.addEventListener('resize', draw);
+          window.addEventListener('dashboard-theme-change', draw);
+          document.addEventListener('visibilitychange', () => {
+            if (document.hidden) { current.length = 0; sampleKey = null; }
+          });
         }
 
-        return { start };
+        return { start, observe };
       })();
 
       async function init() {
@@ -2123,7 +2147,12 @@
         bindEvents();
         latencyChart.start();
         await refresh();
-        setInterval(refresh, 2000);
+        document.addEventListener('visibilitychange', () => {
+          if (!document.hidden) void refresh();
+        });
+        setInterval(() => {
+          if (!document.hidden && !state.busy) void refresh();
+        }, 2000);
       }
 
       init();

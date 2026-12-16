@@ -32,6 +32,16 @@ Post-`v1.4` regression update:
 - The top status area, key runtime metrics, audio mode, connection address, and stop action must remain visible without opening diagnostics.
 - Diagnostics remain collapsed by default and continue to use the existing desktop snapshot data.
 
+## 2.0 Development Preview
+
+The next-version station keeps the single-column layout and existing Tauri
+commands. Its headline distinguishes waiting for a phone from connecting,
+streaming and recovering. Runtime numbers are not rendered as audio latency
+unless actually measured end to end: the canvas only shows actual samples
+of the sender's capture buffer. Backends that do not report a measurement show
+no chart. The base and release gates are unchanged. See the [2.0 migration
+and verification plan](vnext_2_0.md).
+
 ## First Screen
 
 The first screen keeps four pieces of information visible:

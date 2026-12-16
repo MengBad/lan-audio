@@ -1,6 +1,6 @@
 use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
-use std::sync::mpsc as std_mpsc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -78,15 +78,11 @@ const FLUSH_REASON_IMMEDIATE_FRAME_READY: &str = "immediate_frame_ready";
 // in profilers, and on Windows it registers the MMCSS "Audio" task at thread
 // entry so the kernel scheduler treats it like a real-time audio thread.
 //
-// The async transport layer hands the worker `EncodeJob` envelopes
-// (capture-side metadata + the recipient list) and gets back `EncodeResult`
-// envelopes (one wire frame per recipient). Bridging is asymmetric on
-// purpose:
-//   * Async  -> worker : `std::sync::mpsc` (worker uses sync `recv()`)
-//   * Worker -> async  : `tokio::sync::mpsc::unbounded_channel`
-//                        (worker uses sync `send()` because tokio unbounded
-//                        senders are cheap and lock-free; async side polls
-//                        with `recv().await`)
+// Both channels are bounded. Only the dedicated worker blocks on them.
+// The async broadcast loop reserves an input slot without waiting so it can
+// keep draining results while the worker applies backpressure.
+const BROADCAST_ENCODE_JOB_CAPACITY: usize = 8;
+const BROADCAST_ENCODE_RESULT_CAPACITY: usize = 8;
 
 struct EncodeJob {
     frame: AudioFrame,
@@ -95,10 +91,7 @@ struct EncodeJob {
     /// Shared sequence counter. The worker increments it once per encoded
     /// packet so the async dispatch loop never races on it.
     sequence: Arc<std::sync::atomic::AtomicU32>,
-    /// Reserved for future end-to-end latency telemetry. The worker echoes
-    /// it back on the result so the dispatch loop can compute encode time.
-    #[allow(dead_code)]
-    job_received_at: Instant,
+    queued_at: Instant,
 }
 
 struct WireFrameOut {
@@ -115,18 +108,15 @@ struct WireFrameOut {
 
 struct EncodeResult {
     wire_frames: Vec<WireFrameOut>,
-    /// Reserved for future end-to-end latency telemetry.
-    #[allow(dead_code)]
-    job_received_at: Instant,
+    queue_wait: Duration,
+    encode_completed_at: Instant,
 }
 
-/// Spawn the encode worker on a dedicated `std::thread`. The thread runs to
-/// completion when the input channel is dropped — there's no separate
-/// shutdown signal because `std_mpsc::Receiver::recv()` already returns
-/// `Err` once all senders are gone.
+/// The worker exits when jobs end or the result receiver is dropped.
+/// Drop the result receiver before joining so a saturated output can wake.
 fn spawn_encode_worker(
-    job_rx: std_mpsc::Receiver<EncodeJob>,
-    result_tx: mpsc::UnboundedSender<EncodeResult>,
+    mut job_rx: mpsc::Receiver<EncodeJob>,
+    result_tx: mpsc::Sender<EncodeResult>,
 ) -> std::thread::JoinHandle<()> {
     std::thread::Builder::new()
         .name("lan-audio-encode".to_string())
@@ -143,8 +133,21 @@ fn spawn_encode_worker(
             let mut encoders: HashMap<(CodecSelection, AudioMode, u32), AudioFrameEncoder> =
                 HashMap::new();
             let mut last_applied_tier = DegradationTier::Green;
+            let mut pending_markers = HashMap::<Uuid, (bool, bool)>::new();
 
-            while let Ok(job) = job_rx.recv() {
+            while let Some(job) = job_rx.blocking_recv() {
+                let queue_wait = job.queued_at.elapsed();
+                // Opus can buffer one input without producing a packet. Keep
+                // the registry's one-shot markers until this client actually
+                // has a packet to carry them.
+                pending_markers.retain(|id, _| job.clients.iter().any(|client| client.id == *id));
+                for client in &job.clients {
+                    if client.first_packet || client.mode_changed {
+                        let markers = pending_markers.entry(client.id).or_default();
+                        markers.0 |= client.first_packet;
+                        markers.1 |= client.mode_changed;
+                    }
+                }
                 // Re-baseline encoders if the watchdog tier just changed.
                 if job.active_tier != last_applied_tier {
                     for ((_, mode, _), encoder) in encoders.iter_mut() {
@@ -205,11 +208,9 @@ fn spawn_encode_worker(
                         };
 
                         for client in &recipients {
-                            let v2_flags = v2_flags_for_frame(
-                                &packet,
-                                client.mode_changed,
-                                client.first_packet,
-                            );
+                            let (first_packet, mode_changed) =
+                                pending_markers.get(&client.id).copied().unwrap_or_default();
+                            let v2_flags = v2_flags_for_frame(&packet, mode_changed, first_packet);
                             // Phase 6 fragmentation. For PCM24 this returns
                             // multiple wire packets (one per frag); for
                             // every other codec it returns a single packet
@@ -228,6 +229,9 @@ fn spawn_encode_worker(
                             // first one). For the common single-packet
                             // case, `wire_packets.len() == 1` so this is a
                             // no-op.
+                            if !wire_packets.is_empty() {
+                                pending_markers.remove(&client.id);
+                            }
                             let extras = wire_packets.len().saturating_sub(1) as u32;
                             if extras > 0 {
                                 job.sequence
@@ -258,7 +262,7 @@ fn spawn_encode_worker(
                                     packet: frag_packet,
                                     wire_bytes,
                                     v2_flags,
-                                    mode_changed: client.mode_changed,
+                                    mode_changed,
                                     codec: packet_codec,
                                     source_peak,
                                     source_rms,
@@ -271,13 +275,11 @@ fn spawn_encode_worker(
 
                 let result = EncodeResult {
                     wire_frames,
-                    job_received_at: job.job_received_at,
+                    queue_wait,
+                    encode_completed_at: Instant::now(),
                 };
-                if result_tx.send(result).is_err() {
-                    warn!(
-                        target: "lan_audio_server::encode_worker",
-                        "result channel closed; encode worker exiting"
-                    );
+                if result_tx.blocking_send(result).is_err() {
+                    // Also the normal shutdown path when dispatch stops first.
                     break;
                 }
             }
@@ -289,6 +291,60 @@ fn spawn_encode_worker(
             // _mmcss drops here, reverting MMCSS registration on Windows.
         })
         .expect("spawn encode worker thread")
+}
+
+struct BroadcastHandoffStats {
+    started_at: Instant,
+    admitted: u64,
+    admission_drops: u64,
+    completed: u64,
+    job_depth_peak: usize,
+    result_depth_peak: usize,
+    job_wait_max: Duration,
+    result_handoff_max: Duration,
+}
+
+impl BroadcastHandoffStats {
+    fn new() -> Self {
+        Self {
+            started_at: Instant::now(),
+            admitted: 0,
+            admission_drops: 0,
+            completed: 0,
+            job_depth_peak: 0,
+            result_depth_peak: 0,
+            job_wait_max: Duration::ZERO,
+            result_handoff_max: Duration::ZERO,
+        }
+    }
+
+    fn observe_result(&mut self, result: &EncodeResult, depth_before_dequeue: usize) {
+        self.completed += 1;
+        self.result_depth_peak = self.result_depth_peak.max(depth_before_dequeue);
+        self.job_wait_max = self.job_wait_max.max(result.queue_wait);
+        // Includes time blocked offering the result and time waiting in
+        // the result queue. It does not include audio or network latency.
+        self.result_handoff_max = self
+            .result_handoff_max
+            .max(result.encode_completed_at.elapsed());
+    }
+
+    fn maybe_log(&mut self) {
+        if self.started_at.elapsed() < Duration::from_secs(1) {
+            return;
+        }
+        info!(
+            admitted_jobs = self.admitted,
+            encode_admission_drops = self.admission_drops,
+            completed_jobs = self.completed,
+            encode_job_depth_peak = self.job_depth_peak,
+            encode_result_depth_peak = self.result_depth_peak,
+            encode_job_queue_wait_max_ms = self.job_wait_max.as_secs_f64() * 1000.0,
+            encode_result_handoff_max_ms = self.result_handoff_max.as_secs_f64() * 1000.0,
+            "broadcast encode handoff summary"
+        );
+        *self = Self::new();
+    }
 }
 
 #[derive(Debug)]
@@ -537,7 +593,12 @@ impl BroadcastTransport {
         self.metrics
             .set_capture_device_name(source.device_name().unwrap_or_else(|| "n/a".to_string()));
 
-        if let Err(err) = source.start().await {
+        let startup = tokio::select! {
+            biased;
+            _ = shutdown.recv() => return Ok(()),
+            result = source.start() => result,
+        };
+        if let Err(err) = startup {
             self.metrics.inc_capture_start_failures();
             self.metrics
                 .set_capture_source_state(CaptureSourceState::Failed.as_str());
@@ -555,7 +616,7 @@ impl BroadcastTransport {
         let (frame_tx, mut frame_rx) = mpsc::channel::<AudioFrame>(64);
         let metrics = Arc::clone(&self.metrics);
         let mut capture_shutdown = shutdown.resubscribe();
-        let capture_handle = tokio::spawn(async move {
+        let mut capture_handle = tokio::spawn(async move {
             let mut handoff_stats = CaptureHandoffStatsWindow::new();
             loop {
                 tokio::select! {
@@ -591,7 +652,16 @@ impl BroadcastTransport {
                                     metrics.set_capture_buffer_frames(buffer_frames);
                                 }
                                 let frame_tx_started_at = Instant::now();
-                                let send_result = frame_tx.send(frame).await;
+                                let send_result = tokio::select! {
+                                    _ = capture_shutdown.recv() => {
+                                        if let Err(err) = source.stop().await {
+                                            warn!(error = %err, "capture stop failed");
+                                        }
+                                        metrics.set_capture_source_state(source.state().as_str());
+                                        break;
+                                    }
+                                    result = frame_tx.send(frame) => result,
+                                };
                                 handoff_stats.record_frame_tx_block(frame_tx_started_at.elapsed());
                                 handoff_stats.maybe_log();
                                 if send_result.is_err() {
@@ -600,14 +670,17 @@ impl BroadcastTransport {
                             }
                             Err(err) => {
                                 metrics.inc_capture_read_errors();
-                                metrics.set_capture_source_state(CaptureSourceState::Failed.as_str());
                                 warn!(error = %err, "capture read error");
+                                if source.state() == CaptureSourceState::Failed {
+                                    return Err(err);
+                                }
                                 tokio::time::sleep(Duration::from_millis(10)).await;
                             }
                         }
                     }
                 }
             }
+            Ok::<(), CaptureError>(())
         });
 
         // Phase 5 encode worker: all opus / pcm16 encoding runs on a
@@ -615,12 +688,16 @@ impl BroadcastTransport {
         // protects the audio pipeline from the noise of tokio worker
         // threads picking up other futures, which used to make MMCSS
         // registration unreliable in v1.9.0.
-        let (job_tx, job_rx) = std_mpsc::channel::<EncodeJob>();
-        let (result_tx, mut result_rx) = mpsc::unbounded_channel::<EncodeResult>();
+        let (job_tx, job_rx) = mpsc::channel::<EncodeJob>(BROADCAST_ENCODE_JOB_CAPACITY);
+        let (result_tx, mut result_rx) =
+            mpsc::channel::<EncodeResult>(BROADCAST_ENCODE_RESULT_CAPACITY);
         let encode_worker_handle = spawn_encode_worker(job_rx, result_tx);
         let sequence = Arc::new(std::sync::atomic::AtomicU32::new(0));
 
         let mut tx_stats = TxStats::new();
+        let mut handoff_stats = BroadcastHandoffStats::new();
+        let mut drop_streak = 0_u32;
+        let peak_drop_streak = Arc::new(AtomicU32::new(0));
 
         // Phase 4 adaptive runtime: drives a CPU + queue-pressure watchdog
         // that publishes a tier (Green/Yellow/Red) into a shared slot the
@@ -646,6 +723,8 @@ impl BroadcastTransport {
             let watchdog_tier = Arc::clone(&current_tier);
             let mut watchdog_shutdown = shutdown.resubscribe();
             let watermark_slot = Arc::clone(&watermark_slot);
+            let queue_observer = job_tx.downgrade();
+            let peak_drop_streak = Arc::clone(&peak_drop_streak);
             let cadence = Duration::from_millis(500);
             Some(tokio::spawn(async move {
                 let mut interval = tokio::time::interval(cadence);
@@ -666,17 +745,20 @@ impl BroadcastTransport {
                                     underrun_delta: r.underrun_delta,
                                     jitter_p95_us: r.jitter_p95_us,
                                 });
-                            // Queue depth: we don't have a single backpressure
-                            // queue for the live broadcast path (it encodes
-                            // inline). Pass zero so the watchdog only reacts
-                            // to CPU and watermark pressure, not the absent
-                            // queue.
+                            let Some(queue) = queue_observer.upgrade() else {
+                                break;
+                            };
+                            let capacity = queue.max_capacity() as u32;
+                            let depth = capacity.saturating_sub(queue.capacity() as u32);
+                            // The maximum observed streak preserves overload
+                            // evidence between watchdog samples.
+                            let consecutive_drops = peak_drop_streak.swap(0, Ordering::Relaxed);
                             let decision = {
                                 let mut rt_guard = match rt_arc.lock() {
                                     Ok(g) => g,
                                     Err(e) => e.into_inner(),
                                 };
-                                rt_guard.tick(0, 64, 0, observation)
+                                rt_guard.tick(depth, capacity, consecutive_drops, observation)
                             };
                             if let Ok(mut g) = watchdog_tier.lock() {
                                 *g = decision.tier;
@@ -684,7 +766,8 @@ impl BroadcastTransport {
                             watchdog_metrics.set_adaptive_tier(decision.tier.label());
                             watchdog_metrics
                                 .set_adaptive_predicted_cpu_percent(decision.predicted_cpu);
-                            watchdog_metrics.set_adaptive_queue_ratio(0.0);
+                            watchdog_metrics
+                                .set_adaptive_queue_ratio(f64::from(depth) / f64::from(capacity));
                         }
                     }
                 }
@@ -694,17 +777,42 @@ impl BroadcastTransport {
         };
 
         let mut last_applied_tier = DegradationTier::Green;
+        let mut capture_finished = false;
 
-        loop {
+        let outcome = 'broadcast: loop {
             tokio::select! {
                 _ = shutdown.recv() => {
                     info!("broadcast transport stopping");
-                    break;
+                    break Ok(());
+                }
+                capture_result = &mut capture_handle => {
+                    capture_finished = true;
+                    break capture_worker_outcome(capture_result);
                 }
                 maybe_frame = frame_rx.recv() => {
                     let Some(frame) = maybe_frame else {
-                        break;
+                        // The sender drops only as the worker exits. Retrieve
+                        // the typed error rather than losing it at EOF.
+                        capture_finished = true;
+                        break capture_worker_outcome((&mut capture_handle).await);
                     };
+                    // The registry consumes first-packet and mode-change
+                    // markers, so ask only after reserving a job slot.
+                    let permit = match job_tx.try_reserve() {
+                        Ok(permit) => permit,
+                        Err(mpsc::error::TrySendError::Full(())) => {
+                            drop_streak = drop_streak.saturating_add(1);
+                            peak_drop_streak.fetch_max(drop_streak, Ordering::Relaxed);
+                            handoff_stats.admission_drops += 1;
+                            handoff_stats.job_depth_peak = BROADCAST_ENCODE_JOB_CAPACITY;
+                            handoff_stats.maybe_log();
+                            continue;
+                        }
+                        Err(mpsc::error::TrySendError::Closed(())) => {
+                            break Err(anyhow!("broadcast encode worker input closed"));
+                        }
+                    };
+                    drop_streak = 0;
                     let clients = self.registry.take_broadcast_clients().await;
                     if clients.is_empty() {
                         continue;
@@ -732,39 +840,58 @@ impl BroadcastTransport {
                         last_applied_tier = tier_now;
                     }
 
-                    let job = EncodeJob {
+                    let job_depth = job_tx.max_capacity().saturating_sub(job_tx.capacity());
+                    permit.send(EncodeJob {
                         frame,
                         clients,
                         active_tier: tier_now,
                         sequence: Arc::clone(&sequence),
-                        job_received_at: Instant::now(),
-                    };
-
-                    if job_tx.send(job).is_err() {
-                        warn!("encode worker channel closed; broadcast transport stopping");
-                        break;
-                    }
+                        queued_at: Instant::now(),
+                    });
+                    handoff_stats.admitted += 1;
+                    handoff_stats.job_depth_peak = handoff_stats.job_depth_peak.max(job_depth);
+                    handoff_stats.maybe_log();
                 }
                 maybe_result = result_rx.recv() => {
                     let Some(result) = maybe_result else {
-                        warn!("encode result channel closed; broadcast transport stopping");
-                        break;
+                        break Err(anyhow!("broadcast encode worker output closed"));
                     };
-                    self.dispatch_wire_frames(result.wire_frames, &mut tx_stats).await;
+                    handoff_stats.observe_result(
+                        &result,
+                        (result_rx.len() + 1).min(BROADCAST_ENCODE_RESULT_CAPACITY),
+                    );
+                    handoff_stats.maybe_log();
+                    // A slow TCP client must not prevent whole-service Stop
+                    // or suppress a terminal native audio failure.
+                    tokio::select! {
+                        _ = shutdown.recv() => break 'broadcast Ok(()),
+                        capture_result = &mut capture_handle => {
+                            capture_finished = true;
+                            break 'broadcast capture_worker_outcome(capture_result);
+                        }
+                        _ = self.dispatch_wire_frames(result.wire_frames, &mut tx_stats) => {}
+                    }
                 }
             }
-        }
+        };
 
-        capture_handle.abort();
+        if !capture_finished {
+            capture_handle.abort();
+            let _ = capture_handle.await;
+        }
         if let Some(handle) = watchdog_handle {
             handle.abort();
         }
-        // Drop the job sender so the worker exits cleanly.
+        // The worker may be blocked on a full result queue. Dropping the
+        // receiver before joining also makes shutdown safe under saturation.
+        drop(result_rx);
         drop(job_tx);
-        if let Err(err) = encode_worker_handle.join() {
-            warn!(?err, "encode worker thread panicked");
+        match tokio::task::spawn_blocking(move || encode_worker_handle.join()).await {
+            Ok(Ok(())) => {}
+            Ok(Err(err)) => warn!(?err, "encode worker thread panicked"),
+            Err(err) => warn!(?err, "encode worker join task failed"),
         }
-        Ok(())
+        outcome
     }
 
     /// Phase 5 dispatch path. Takes wire frames produced by the encode
@@ -856,6 +983,15 @@ impl BroadcastTransport {
                 Arc::new(UsbDirectDataPlane::with_writer(Arc::clone(writer)))
             }
         }
+    }
+}
+
+fn capture_worker_outcome(
+    result: Result<Result<(), CaptureError>, tokio::task::JoinError>,
+) -> anyhow::Result<()> {
+    match result {
+        Ok(result) => result.map_err(anyhow::Error::from),
+        Err(error) => Err(anyhow::Error::new(error).context("native audio capture worker failed")),
     }
 }
 
@@ -1251,23 +1387,27 @@ impl UdpTransport {
                 let source = self.build_synthetic_source();
                 Ok((source, "synthetic".to_string()))
             }
-            AudioSourceKind::WindowsLoopback => match self.build_windows_loopback_source() {
-                Ok(source) => Ok((source, "windows_loopback".to_string())),
-                Err(err) => {
-                    if self.cfg.audio_source_fallback_to_synthetic {
-                        warn!(
-                            error = %err,
-                            "windows_loopback init failed, fallback to synthetic"
-                        );
+            source_kind => {
+                if !source_kind.is_supported_on_host() {
+                    return Err(anyhow!(
+                        "{} capture is not available on {}",
+                        source_kind.as_str(),
+                        std::env::consts::OS
+                    ));
+                }
+                match self.build_system_audio_source(source_kind) {
+                    Ok(source) => Ok((source, source_kind.as_str().to_string())),
+                    Err(err) if self.cfg.audio_source_fallback_to_synthetic => {
+                        warn!(error = %err, source = source_kind.as_str(),
+                            "system audio init failed; using explicitly enabled synthetic fallback");
                         Ok((
                             self.build_synthetic_source(),
                             "synthetic(fallback)".to_string(),
                         ))
-                    } else {
-                        Err(err)
                     }
+                    Err(err) => Err(err),
                 }
-            },
+            }
         }
     }
 
@@ -1292,7 +1432,10 @@ impl UdpTransport {
         }
     }
 
-    fn build_windows_loopback_source(&self) -> anyhow::Result<Box<dyn AudioCaptureSource>> {
+    fn build_system_audio_source(
+        &self,
+        kind: AudioSourceKind,
+    ) -> anyhow::Result<Box<dyn AudioCaptureSource>> {
         let frame_duration_ms = if self.cfg.current_audio_mode == AudioMode::UltraLowLatency {
             5
         } else {
@@ -1304,16 +1447,28 @@ impl UdpTransport {
             frame_duration_ms,
             ..AudioFormat::default()
         };
-        let source = WindowsLoopbackCapture::new_default_output(
-            format,
-            CaptureDebugDumpConfig {
-                enabled: self.cfg.capture_debug_dump_wav,
-                seconds: self.cfg.capture_debug_dump_seconds,
-                output_dir: self.cfg.capture_debug_dump_dir.clone(),
-            },
-        )
-        .map_err(|err: CaptureError| anyhow!(err.to_string()))?;
-        Ok(Box::new(source))
+        match kind {
+            AudioSourceKind::WindowsLoopback => {
+                let source = WindowsLoopbackCapture::new_default_output(
+                    format,
+                    CaptureDebugDumpConfig {
+                        enabled: self.cfg.capture_debug_dump_wav,
+                        seconds: self.cfg.capture_debug_dump_seconds,
+                        output_dir: self.cfg.capture_debug_dump_dir.clone(),
+                    },
+                )?;
+                Ok(Box::new(source))
+            }
+            #[cfg(target_os = "linux")]
+            AudioSourceKind::LinuxLoopback => Ok(Box::new(
+                crate::audio_capture::LinuxLoopbackCapture::new_default_output(format)?,
+            )),
+            #[cfg(target_os = "macos")]
+            AudioSourceKind::MacosLoopback => Ok(Box::new(
+                crate::audio_capture::MacosLoopbackCapture::new_default_output(format)?,
+            )),
+            _ => Err(CaptureError::UnsupportedPlatform(kind.as_str().to_string()).into()),
+        }
     }
 }
 
@@ -2241,8 +2396,10 @@ fn select_data_plane_format(
     }
 
     match audio_source {
-        AudioSourceKind::Synthetic => desired,
-        AudioSourceKind::WindowsLoopback => desired,
+        AudioSourceKind::Synthetic
+        | AudioSourceKind::WindowsLoopback
+        | AudioSourceKind::LinuxLoopback
+        | AudioSourceKind::MacosLoopback => desired,
     }
 }
 
@@ -2759,8 +2916,9 @@ mod tests {
     fn encode_worker_emits_one_wire_frame_per_recipient() {
         use std::sync::atomic::{AtomicU32, Ordering};
 
-        let (job_tx, job_rx) = std_mpsc::channel::<EncodeJob>();
-        let (result_tx, mut result_rx) = mpsc::unbounded_channel::<EncodeResult>();
+        let (job_tx, job_rx) = mpsc::channel::<EncodeJob>(BROADCAST_ENCODE_JOB_CAPACITY);
+        let (result_tx, mut result_rx) =
+            mpsc::channel::<EncodeResult>(BROADCAST_ENCODE_RESULT_CAPACITY);
         let worker = spawn_encode_worker(job_rx, result_tx);
 
         let frame = AudioFrame {
@@ -2803,10 +2961,10 @@ mod tests {
             clients: clients.clone(),
             active_tier: DegradationTier::Green,
             sequence: Arc::clone(&sequence),
-            job_received_at: Instant::now(),
+            queued_at: Instant::now(),
         };
 
-        job_tx.send(job).expect("send job");
+        job_tx.try_send(job).expect("send job");
 
         // Drain on the same thread without a runtime — `try_recv` polls.
         let mut received: Option<EncodeResult> = None;
@@ -2836,5 +2994,102 @@ mod tests {
 
         drop(job_tx);
         worker.join().expect("worker join");
+    }
+
+    fn encode_test_job(pts_ms: u64, clients: Vec<BroadcastClient>) -> EncodeJob {
+        EncodeJob {
+            frame: AudioFrame::silence(pts_ms, AudioFormat::default()),
+            clients,
+            active_tier: DegradationTier::Green,
+            sequence: Arc::new(AtomicU32::new(0)),
+            queued_at: Instant::now(),
+        }
+    }
+
+    #[tokio::test]
+    async fn encode_handoffs_stay_bounded_and_shutdown_unblocks_worker() {
+        let (job_tx, job_rx) = mpsc::channel(1);
+        let (result_tx, result_rx) = mpsc::channel(1);
+        let worker = spawn_encode_worker(job_rx, result_tx);
+        assert!(job_tx.try_send(encode_test_job(0, Vec::new())).is_ok());
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while result_rx.is_empty() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("worker fills the result slot");
+
+        assert!(job_tx.try_send(encode_test_job(10, Vec::new())).is_ok());
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while job_tx.capacity() == 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("worker takes its second job before blocking on the full result slot");
+
+        assert!(job_tx.try_send(encode_test_job(20, Vec::new())).is_ok());
+        assert!(matches!(
+            job_tx.try_reserve(),
+            Err(mpsc::error::TrySendError::Full(()))
+        ));
+        assert_eq!(result_rx.len(), 1);
+        drop(result_rx);
+        drop(job_tx);
+        tokio::time::timeout(
+            Duration::from_secs(2),
+            tokio::task::spawn_blocking(move || worker.join()),
+        )
+        .await
+        .expect("stop must not wait for queued result capacity")
+        .unwrap()
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn opus_broadcast_carries_markers_to_first_emitted_packet_only() {
+        let (job_tx, job_rx) = mpsc::channel(1);
+        let (result_tx, mut result_rx) = mpsc::channel(1);
+        let worker = spawn_encode_worker(job_rx, result_tx);
+        let client = BroadcastClient {
+            id: Uuid::new_v4(),
+            name: "opus-marker-client".into(),
+            data_plane: DataPlaneFormat::V2Header,
+            codec: CodecSelection::Opus,
+            audio_mode: AudioMode::Balanced,
+            preferred_sample_rate: 48_000,
+            transport: ClientTransportSnapshot::Wifi("127.0.0.1:60003".parse().unwrap()),
+            first_packet: false,
+            mode_changed: false,
+        };
+        let sequence = Arc::new(AtomicU32::new(0));
+        let mut packet_flags = Vec::new();
+        for i in 0..4 {
+            let mut recipient = client.clone();
+            recipient.first_packet = i == 0;
+            recipient.mode_changed = i == 0;
+            let mut job = encode_test_job(i * 10, vec![recipient]);
+            job.sequence = Arc::clone(&sequence);
+            assert!(job_tx.try_send(job).is_ok());
+            let result = tokio::time::timeout(Duration::from_secs(2), result_rx.recv())
+                .await
+                .expect("bounded worker returned")
+                .expect("worker did not close");
+            if i == 0 {
+                assert!(
+                    result.wire_frames.is_empty(),
+                    "10 ms input should have buffered"
+                );
+            }
+            packet_flags.extend(result.wire_frames.into_iter().map(|frame| frame.v2_flags));
+        }
+        let flags = UDP_FLAG_V2_CONFIG_CHANGED | UDP_FLAG_V2_DISCONTINUITY;
+        assert_eq!(packet_flags.len(), 2);
+        assert_eq!(packet_flags[0] & flags, flags);
+        assert_eq!(packet_flags[1] & flags, 0);
+        drop(result_rx);
+        drop(job_tx);
+        worker.join().expect("worker stopped");
     }
 }

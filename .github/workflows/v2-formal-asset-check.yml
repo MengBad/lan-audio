@@ -1,0 +1,29 @@
+name: LAN Audio formal release asset contract
+
+on:
+  push:
+    branches: [v2/formal-asset-check]
+    paths:
+      - 'scripts/v2_release_assets.py'
+      - 'scripts/test_v2_release_assets.py'
+      - 'scripts/assert_v2_production_environment.py'
+      - 'scripts/test_v2_production_environment.py'
+      - '.github/workflows/vnext-release.yml'
+      - '.github/workflows/v2-formal-asset-check.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  contract:
+    if: github.repository == 'MengBad/lan-audio' && github.ref == 'refs/heads/v2/formal-asset-check'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - name: Exercise only local release-asset fixtures
+        run: python3 -m unittest discover -s scripts -p 'test_v2_release_assets.py' -v
+      - name: Exercise offline GitHub production policy fixtures
+        run: python3 -m unittest discover -s scripts -p 'test_v2_production_environment.py' -v

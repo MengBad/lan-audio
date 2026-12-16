@@ -8,6 +8,8 @@ use lan_audio_protocol::{DISCOVERY_PORT, UDP_AUDIO_PORT, WS_PORT};
 pub enum AudioSourceKind {
     Synthetic,
     WindowsLoopback,
+    LinuxLoopback,
+    MacosLoopback,
 }
 
 impl AudioSourceKind {
@@ -15,6 +17,9 @@ impl AudioSourceKind {
         match input {
             "synthetic" => Ok(Self::Synthetic),
             "windows_loopback" => Ok(Self::WindowsLoopback),
+            "linux_loopback" => Ok(Self::LinuxLoopback),
+            "macos_loopback" => Ok(Self::MacosLoopback),
+            "system_audio" => Ok(Self::native_system()),
             other => Err(anyhow!("unsupported audio source: {other}")),
         }
     }
@@ -23,6 +28,30 @@ impl AudioSourceKind {
         match self {
             Self::Synthetic => "synthetic",
             Self::WindowsLoopback => "windows_loopback",
+            Self::LinuxLoopback => "linux_loopback",
+            Self::MacosLoopback => "macos_loopback",
+        }
+    }
+
+    /// Selects the desktop platform's native system mix, not its microphone.
+    pub const fn native_system() -> Self {
+        if cfg!(target_os = "windows") {
+            Self::WindowsLoopback
+        } else if cfg!(target_os = "linux") {
+            Self::LinuxLoopback
+        } else if cfg!(target_os = "macos") {
+            Self::MacosLoopback
+        } else {
+            Self::Synthetic
+        }
+    }
+
+    pub const fn is_supported_on_host(self) -> bool {
+        match self {
+            Self::Synthetic => true,
+            Self::WindowsLoopback => cfg!(target_os = "windows"),
+            Self::LinuxLoopback => cfg!(target_os = "linux"),
+            Self::MacosLoopback => cfg!(target_os = "macos"),
         }
     }
 }
@@ -181,8 +210,10 @@ impl Default for ServerConfig {
             channels: 2,
             frames_per_packet: 480,
             packet_interval_ms: 10,
-            audio_source: AudioSourceKind::WindowsLoopback,
-            audio_source_fallback_to_synthetic: true,
+            audio_source: AudioSourceKind::native_system(),
+            // Keep existing Windows behavior; new platforms must surface missing
+            // permissions, audio servers or capture helpers instead of playing fake audio.
+            audio_source_fallback_to_synthetic: cfg!(target_os = "windows"),
             synthetic_signal: SyntheticSignalKind::Sine,
             synthetic_frequency_hz: 440.0,
             capture_debug_dump_wav: false,
@@ -343,7 +374,9 @@ pub fn select_data_plane_format(
     // Gate only the windows_loopback v2-gray data plane; synthetic v2 stays
     // available for tests and explicit rollback config keeps legacy as-is.
     match audio_source {
-        AudioSourceKind::Synthetic => desired,
+        AudioSourceKind::Synthetic
+        | AudioSourceKind::LinuxLoopback
+        | AudioSourceKind::MacosLoopback => desired,
         AudioSourceKind::WindowsLoopback => {
             if allow_loopback_v2_header_gray {
                 DataPlaneFormat::V2Header
@@ -357,7 +390,7 @@ pub fn select_data_plane_format(
 fn whoami_fallback() -> String {
     std::env::var("COMPUTERNAME")
         .or_else(|_| std::env::var("HOSTNAME"))
-        .unwrap_or_else(|_| "windows-desktop".to_string())
+        .unwrap_or_else(|_| format!("lan-audio-{}", std::env::consts::OS))
 }
 
 #[cfg(test)]
@@ -374,7 +407,47 @@ mod tests {
             AudioSourceKind::parse("windows_loopback"),
             Ok(AudioSourceKind::WindowsLoopback)
         ));
+        for name in ["linux_loopback", "macos_loopback"] {
+            assert_eq!(AudioSourceKind::parse(name).unwrap().as_str(), name);
+        }
+        assert_eq!(
+            AudioSourceKind::parse("system_audio").unwrap(),
+            AudioSourceKind::native_system()
+        );
         assert!(AudioSourceKind::parse("unknown").is_err());
+    }
+
+    #[test]
+    fn native_default_uses_system_audio_and_keeps_v2_opus() {
+        let config = ServerConfig::default();
+        assert_eq!(config.audio_source, AudioSourceKind::native_system());
+        assert!(config.audio_source.is_supported_on_host());
+        assert_eq!(
+            config.selected_data_plane_format(),
+            DataPlaneFormat::V2Header
+        );
+        assert_eq!(config.effective_codec_selection(), CodecSelection::Opus);
+        assert_eq!(
+            config.audio_source_fallback_to_synthetic,
+            cfg!(target_os = "windows")
+        );
+    }
+
+    #[test]
+    fn platform_sources_preserve_explicit_legacy_override() {
+        for source in [
+            AudioSourceKind::LinuxLoopback,
+            AudioSourceKind::MacosLoopback,
+        ] {
+            assert_eq!(
+                select_data_plane_format(DataPlaneFormat::V2Header, source, false),
+                DataPlaneFormat::V2Header
+            );
+            assert_eq!(
+                select_data_plane_format(DataPlaneFormat::LegacyLas1, source, false),
+                DataPlaneFormat::LegacyLas1
+            );
+        }
     }
 
     #[test]

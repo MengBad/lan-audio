@@ -2,9 +2,10 @@
 
 ## Release State
 
-- Current version (short version): `1.23`
+- Current version (short version): `2.0.0`
+- Candidate state: unreleased; platform and device acceptance pending
 - Latest release: `v1.23`
-- Release gate: `allow_release`
+- Release gate for v1.23: `allow_release` (historical; does not apply to v2.0.0)
 - Main path: `windows_loopback + v2_header + opus`
 - Rollback path: `legacy_las1 + pcm16`
 - Adaptive runtime: enabled by default
