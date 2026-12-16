@@ -26,16 +26,19 @@ public final class Publisher extends Activity {
         super.onCreate(saved);
         try {
             server = new ServerSocket(0);
+            final int advertisedPort = server.getLocalPort();
             nsd = getSystemService(NsdManager.class);
             NsdServiceInfo service = new NsdServiceInfo();
             service.setServiceName("LAN Audio CI " + server.getLocalPort());
             service.setServiceType("_lan-audio._tcp.");
-            service.setPort(server.getLocalPort());
+            service.setPort(advertisedPort);
             service.setAttribute("version", "2");
             service.setAttribute("mode", "wifi");
             registration = new NsdManager.RegistrationListener() {
                 public void onServiceRegistered(NsdServiceInfo info) {
-                    Log.i(TAG, "ADVERTISED " + info.getServiceName() + " port=" + info.getPort());
+                    // Android's registration acknowledgement can omit the SRV port.
+                    // This only logs the listener port; the receiver still resolves DNS-SD.
+                    Log.i(TAG, "ADVERTISED " + info.getServiceName() + " port=" + advertisedPort);
                 }
                 public void onRegistrationFailed(NsdServiceInfo info, int error) {
                     Log.e(TAG, "registration failed: " + error);
