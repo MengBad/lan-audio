@@ -31,12 +31,23 @@ for serial in "$rx" "$tx"; do
         echo "ADB target already in use: $serial" >&2; exit 1
     fi
 done
-rx_pid='' tx_pid=''
+rx_pid='' tx_pid='' rx_log_pid='' tx_log_pid=''
 cleanup() {
+    for pid in "$rx_log_pid" "$tx_log_pid"; do
+        if [[ -n "$pid" ]]; then
+            kill "$pid" 2>/dev/null || true
+            wait "$pid" 2>/dev/null || true
+        fi
+    done
     for pair in "$rx:$rx_pid" "$tx:$tx_pid"; do
         serial="${pair%:*}"; pid="${pair#*:}"
         if [[ -n "$pid" ]]; then
-            timeout 10 "$adb" -s "$serial" logcat -d -t 1200 > "$tmp/$serial.log" 2>&1 || true
+            # These sessions contain only the two disposable CI emulators.
+            timeout 5 "$adb" -s "$serial" shell dumpsys nsd \
+                > "$tmp/$serial-nsd.log" 2>&1 || true
+            timeout 5 "$adb" -s "$serial" shell dumpsys activity activities \
+                | grep -Ei 'topResumedActivity|mResumedActivity|ResumedActivity' \
+                > "$tmp/$serial-resumed.log" || true
             kill "$pid" 2>/dev/null || true
         fi
     done
@@ -100,20 +111,54 @@ done
 # IP above is evidence only: neither endpoint is passed into the app.
 "$adb" -s "$rx" install "$apk"
 "$adb" -s "$tx" install "$tmp/publisher.apk"
-"$adb" -s "$tx" logcat -c
+# Stream the relevant logs continuously: a late ring-buffer dump can miss startup.
+for serial in "$rx" "$tx"; do "$adb" -s "$serial" logcat -c; done
+"$adb" -s "$rx" logcat -v threadtime -s \
+    'lan_audio_activity:V' 'flutter:I' 'AndroidRuntime:E' 'NsdService:V' \
+    'ActivityTaskManager:I' '*:S' > "$tmp/receiver-targeted.log" 2>&1 &
+rx_log_pid=$!
+"$adb" -s "$tx" logcat -v threadtime -s \
+    'LanAudioCiMdns:V' 'AndroidRuntime:E' 'NsdService:V' \
+    'ActivityTaskManager:I' '*:S' > "$tmp/publisher-targeted.log" 2>&1 &
+tx_log_pid=$!
+
+wait_for_log() {
+    local file="$1" needle="$2" seconds="$3" deadline
+    deadline=$((SECONDS + seconds))
+    while ! grep -Fq -- "$needle" "$file"; do
+        if ((SECONDS >= deadline)); then return 1; fi
+        sleep 1
+    done
+}
+
+echo "Shared-WiFi test: disposable receivers have distinct wlan0 addresses."
 "$adb" -s "$rx" shell am start -n com.example.lan_audio_android_mvp/.MainActivity
-# Late advertisement exercises discovery started before a sender appears.
-sleep 8
+if ! wait_for_log "$tmp/receiver-targeted.log" 'NSD discovery started type=' 35; then
+    echo "Receiver did not start DNS-SD browsing." >&2
+    tail -n 25 "$tmp/receiver-targeted.log" >&2
+    exit 1
+fi
+echo "Receiver confirmed that DNS-SD browsing started."
+
+# Late advertisement is gated on the actual receiver callback, not a fixed delay.
 start_ms="$(date +%s%3N)"
 "$adb" -s "$tx" shell am start -n ci.lanaudio.mdns/.Publisher
-for _ in $(seq 1 60); do
-    logs="$("$adb" -s "$tx" logcat -d -s LanAudioCiMdns:I)"
-    advertised="$(sed -n 's/.*ADVERTISED .* port=\([0-9][0-9]*\).*/\1/p' <<< "$logs" | tail -n1)"
-    if [[ -n "$advertised" ]] && grep -Fq "AUTO_CONNECTED peer=$rx_ip advertised_port=$advertised" <<< "$logs"; then
-        echo "Actual receiver discovered DNS-SD and emitted protocol v2 hello via shared virtual Wi-Fi; fixture launch to observation $(( $(date +%s%3N) - start_ms )) ms"
-        exit 0
-    fi
-    sleep 1
-done
-echo "Timed out waiting for actual auto-connect from receiver's shared-WiFi address (no endpoint injected)." >&2
+if ! wait_for_log "$tmp/publisher-targeted.log" 'ADVERTISED ' 25; then
+    echo "Publisher did not confirm DNS-SD registration." >&2
+    tail -n 25 "$tmp/publisher-targeted.log" >&2
+    exit 1
+fi
+advertised="$(sed -n 's/.*ADVERTISED .* port=\([0-9][0-9]*\).*/\1/p' "$tmp/publisher-targeted.log" | tail -n1)"
+if [[ -z "$advertised" || "$advertised" -lt 1 || "$advertised" -gt 65535 ]]; then
+    echo "The registration callback did not report a valid TCP port." >&2
+    exit 1
+fi
+echo "Publisher confirmed DNS-SD registration on TCP port $advertised."
+if wait_for_log "$tmp/publisher-targeted.log" "AUTO_CONNECTED peer=$rx_ip advertised_port=$advertised" 60; then
+    echo "Actual receiver discovered DNS-SD and emitted protocol v2 hello via shared virtual Wi-Fi; fixture launch to observation $(( $(date +%s%3N) - start_ms )) ms"
+    exit 0
+fi
+echo "No verified v2 hello from the receiver's wlan0 after browsing and registration. Neither an address nor a forwarding rule was injected." >&2
+grep -E 'NSD |ui_startPlayback|FATAL EXCEPTION' "$tmp/receiver-targeted.log" | tail -n 30 >&2 || true
+grep -E 'LanAudioCiMdns|FATAL EXCEPTION' "$tmp/publisher-targeted.log" | tail -n 30 >&2 || true
 exit 1
