@@ -6,6 +6,8 @@ on:
     paths:
       - 'scripts/v2_release_assets.py'
       - 'scripts/test_v2_release_assets.py'
+      - 'scripts/assert_v2_production_environment.py'
+      - 'scripts/test_v2_production_environment.py'
       - '.github/workflows/vnext-release.yml'
       - '.github/workflows/v2-formal-asset-check.yml'
 
@@ -23,3 +25,5 @@ jobs:
           persist-credentials: false
       - name: Exercise only local release-asset fixtures
         run: python3 -m unittest discover -s scripts -p 'test_v2_release_assets.py' -v
+      - name: Exercise offline GitHub production policy fixtures
+        run: python3 -m unittest discover -s scripts -p 'test_v2_production_environment.py' -v

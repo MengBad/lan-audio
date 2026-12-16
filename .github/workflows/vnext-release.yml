@@ -304,6 +304,23 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Require configured reviewer protection and a main-only environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          endpoint="repos/$GITHUB_REPOSITORY/environments/v2-production"
+          metadata="$(mktemp -d "$RUNNER_TEMP/v2-production-metadata.XXXXXX")"
+          trap 'rm -f "$metadata"/environment.json "$metadata"/policies.json; rmdir "$metadata"' EXIT
+          if ! gh api --method GET -H 'X-GitHub-Api-Version: 2026-03-10' "$endpoint" > "$metadata/environment.json"; then
+            echo "::error::Cannot read the configured v2-production environment; do not start deployment."
+            exit 1
+          fi
+          if ! gh api --method GET -H 'X-GitHub-Api-Version: 2026-03-10' "$endpoint/deployment-branch-policies?per_page=100" > "$metadata/policies.json"; then
+            echo "::error::Cannot verify v2-production deployment branch policies."
+            exit 1
+          fi
+          python3 scripts/assert_v2_production_environment.py "$GITHUB_REF" \
+            "$metadata/environment.json" "$metadata/policies.json"
       - name: Validate physical release evidence against reviewed source
         shell: bash
         run: |
@@ -369,6 +386,23 @@ jobs:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
           persist-credentials: false
+      - name: Require configured reviewer protection and a main-only environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          endpoint="repos/$GITHUB_REPOSITORY/environments/v2-production"
+          metadata="$(mktemp -d "$RUNNER_TEMP/v2-production-metadata.XXXXXX")"
+          trap 'rm -f "$metadata"/environment.json "$metadata"/policies.json; rmdir "$metadata"' EXIT
+          if ! gh api --method GET -H 'X-GitHub-Api-Version: 2026-03-10' "$endpoint" > "$metadata/environment.json"; then
+            echo "::error::Cannot read the configured v2-production environment; do not start deployment."
+            exit 1
+          fi
+          if ! gh api --method GET -H 'X-GitHub-Api-Version: 2026-03-10' "$endpoint/deployment-branch-policies?per_page=100" > "$metadata/policies.json"; then
+            echo "::error::Cannot verify v2-production deployment branch policies."
+            exit 1
+          fi
+          python3 scripts/assert_v2_production_environment.py "$GITHUB_REF" \
+            "$metadata/environment.json" "$metadata/policies.json"
       - name: Require immutable releases and active no-bypass tag protection
         shell: bash
         env:
