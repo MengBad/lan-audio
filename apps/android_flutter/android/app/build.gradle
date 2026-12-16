@@ -89,6 +89,7 @@ flutter {
 }
 
 dependencies {
+    testImplementation "junit:junit:4.13.2"
     implementation "androidx.core:core:1.13.1"
     implementation "androidx.media:media:1.7.0"
     implementation "androidx.media3:media3-session:1.4.1"

@@ -585,6 +585,38 @@ fn open_external_url(url: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn issue_report_context() -> Result<(&'static str, &'static str), String> {
+    let sender = match std::env::consts::OS {
+        "windows" => "Windows sender",
+        "linux" => "Linux sender",
+        _ => return Err("unsupported sender platform".to_string()),
+    };
+    Ok((sender, env!("CARGO_PKG_VERSION")))
+}
+
+fn issue_report_url(sender: &str, version: &str, category: &str) -> Result<tauri::Url, String> {
+    if !matches!(category, "DISCOVERY" | "CONNECTION" | "AUDIO" | "STARTUP" | "OTHER") {
+        return Err("unknown report category".to_string());
+    }
+    let mut url = tauri::Url::parse("https://github.com/MengBad/lan-audio/issues/new")
+        .map_err(|e| e.to_string())?;
+    url.query_pairs_mut()
+        .append_pair("template", "quick-report.yml")
+        .append_pair("title", &format!("[{}] {}", sender, category))
+        .append_pair("receiver-sender", sender)
+        .append_pair("app-version", version)
+        .append_pair("error-code", category);
+    Ok(url)
+}
+
+#[tauri::command]
+fn open_issue_report(category: String) -> Result<(), String> {
+    let (sender, version) = issue_report_context()?;
+    let url = issue_report_url(sender, version, &category)?;
+    open::that_detached(url.as_str()).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn open_release_page(state: State<'_, AppState>) -> Result<(), String> {
     let url = state
         .update_state
@@ -1258,7 +1290,9 @@ pub fn run() {
             get_connection_qr_svg,
             check_for_updates,
             open_release_page,
-            open_external_url
+            open_external_url,
+            issue_report_context,
+            open_issue_report
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -1268,6 +1302,26 @@ pub fn run() {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn issue_report_link_contains_only_public_allowlisted_fields() {
+        let url = issue_report_url("Linux sender", "2.0.1", "DISCOVERY").unwrap();
+        assert_eq!(url.host_str(), Some("github.com"));
+        assert_eq!(url.path(), "/MengBad/lan-audio/issues/new");
+        assert_eq!(
+            url.query_pairs().into_owned().collect::<Vec<_>>(),
+            [
+                ("template", "quick-report.yml"),
+                ("title", "[Linux sender] DISCOVERY"),
+                ("receiver-sender", "Linux sender"),
+                ("app-version", "2.0.1"),
+                ("error-code", "DISCOVERY")
+            ]
+            .map(|(key, value)| (key.to_string(), value.to_string()))
+        );
+        assert!(issue_report_url("Windows sender", "2.0.1", "OTHER&details=private").is_err());
+    }
+
 
     #[test]
     fn service_snapshot_marks_forced_rollback_on_legacy_pcm16() {

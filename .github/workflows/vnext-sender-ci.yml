@@ -142,6 +142,17 @@ jobs:
           grep -Fx 'running 1 test' "$runtime/test.log"
           grep -Fx 'test audio_capture::linux_loopback::tests::reads_pcm_from_the_test_sink_monitor ... ok' "$runtime/test.log"
 
+      - name: Test desktop native report privacy
+        if: runner.os == 'Linux' || runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo +stable test --locked -p lan_audio_desktop --lib \
+            tests::issue_report_link_contains_only_public_allowlisted_fields -- --exact \
+            | tee "$RUNNER_TEMP/lan-issue-report-test.log"
+          grep -F 'test tests::issue_report_link_contains_only_public_allowlisted_fields ... ok' \
+            "$RUNNER_TEMP/lan-issue-report-test.log"
+
       - name: Link desktop sender
         run: cargo +stable build --locked -p lan_audio_desktop
 

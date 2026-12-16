@@ -238,6 +238,25 @@ class MainActivity : FlutterActivity() {
                                 }
                             }
                         }
+                        "getIssueReportMetadata" -> {
+                            result.success(issueReportMetadata().toMap())
+                        }
+                        "openIssueReportDraft" -> {
+                            val category = call.argument<String>("category")
+                            val draft = QuickIssueReportContract.draftUrl(category, issueReportMetadata())
+                            if (draft == null) {
+                                result.success(false)
+                            } else {
+                                try {
+                                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(draft)))
+                                    result.success(true)
+                                } catch (_: android.content.ActivityNotFoundException) {
+                                    result.success(false)
+                                } catch (_: SecurityException) {
+                                    result.success(false)
+                                }
+                            }
+                        }
                         "openExternalUrl" -> {
                             val args = call.arguments as? Map<*, *> ?: emptyMap<String, Any?>()
                             val url = (args["url"] as? String).orEmpty().trim()
@@ -511,6 +530,9 @@ class MainActivity : FlutterActivity() {
             pendingPowerGuideRequest = true
         }
     }
+
+    private fun issueReportMetadata(): QuickIssueReportContract.Metadata =
+        QuickIssueReportContract.metadata(currentVersionName(), Build.VERSION.RELEASE, Build.VERSION.SDK_INT)
 
     private fun currentVersionName(): String {
         return try {

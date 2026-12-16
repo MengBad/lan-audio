@@ -1,0 +1,45 @@
+name: Quick LAN Audio report / 快速反馈
+description: Report a sender or Android receiver problem without including private network information.
+title: "[LAN Audio] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This is a **public** GitHub issue. Do not paste logs, IP addresses, local device names, Wi-Fi/SSID, account information, tokens, keys, or diagnostic attachments. If the report is security-sensitive, use the repository's private reporting channel if enabled.
+        这是**公开**问题。不要提交日志、IP、设备名、Wi-Fi/SSID、账户资料、令牌、签名密钥或诊断附件。
+  - type: input
+    id: receiver-sender
+    attributes:
+      label: Affected app / 发生问题的一端
+      placeholder: Android receiver, Windows sender, or Linux sender
+    validations:
+      required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: LAN Audio version / 应用版本
+      placeholder: v2.0.0
+    validations:
+      required: true
+  - type: input
+    id: os-version
+    attributes:
+      label: Operating system version only / 仅系统版本
+      placeholder: Android 15, Windows 11, or Ubuntu 24.04
+    validations:
+      required: false
+  - type: input
+    id: error-code
+    attributes:
+      label: Category / 问题类别
+      description: DISCOVERY, CONNECTION, AUDIO, STARTUP, or OTHER
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: What happened and how to reproduce? / 发生了什么，如何复现？
+      description: Describe steps and expected versus actual behavior. Use examples instead of real addresses or names; no logs or attachments.
+      placeholder: Open Android receiver on the same LAN; the desktop sender does not appear.
+    validations:
+      required: true
