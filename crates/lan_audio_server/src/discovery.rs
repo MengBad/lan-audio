@@ -7,7 +7,7 @@ use anyhow::Context;
 use if_addrs::{get_if_addrs, IfAddr};
 use lan_audio_protocol::DiscoveryBeacon;
 use lan_audio_protocol::{REVERSE_CONTROL_PORT, REVERSE_TCP_PORT};
-use mdns_sd::{ServiceDaemon, ServiceInfo};
+use mdns_sd::{IfKind, ServiceDaemon, ServiceInfo};
 use tokio::net::UdpSocket;
 use tokio::sync::broadcast;
 use tracing::{info, warn};
@@ -25,8 +25,10 @@ pub struct DiscoveryConfig {
 
 #[derive(Debug, Clone)]
 pub struct MdnsServiceConfig {
+    pub server_id: Uuid,
     pub server_name: String,
-    pub ws_port: u16,
+    pub ws_bind: SocketAddr,
+    pub udp_port: u16,
     pub version: String,
     pub mode: String,
 }
@@ -90,47 +92,59 @@ pub async fn run_mdns_registration(
     cfg: MdnsServiceConfig,
     mut shutdown: broadcast::Receiver<()>,
 ) -> anyhow::Result<()> {
-    let service_type = "_lan-audio._tcp.local.";
-    let instance_name = mdns_instance_name(&cfg.server_name);
-    let host_name = mdns_host_name(&cfg.server_name);
-    let host_ips = local_ipv4_addrs();
-
-    if host_ips.is_empty() {
-        warn!("mDNS registration skipped: no non-loopback IPv4 address");
-        let _ = shutdown.recv().await;
+    if cfg.ws_bind.ip().is_loopback() {
+        info!("mDNS disabled for loopback-only WebSocket listener");
         return Ok(());
     }
 
+    let service = mdns_service(&cfg)?;
+    let fullname = service.get_fullname().to_owned();
+    let daemon = ServiceDaemon::new().context("create mDNS service daemon")?;
+    // Match advertisement sockets to the WebSocket listener. In particular, the
+    // default IPv4 wildcard listener must not publish unusable AAAA records.
+    match cfg.ws_bind.ip() {
+        IpAddr::V4(ip) if ip.is_unspecified() => daemon.disable_interface(IfKind::IPv6),
+        IpAddr::V6(ip) if ip.is_unspecified() => daemon.disable_interface(IfKind::IPv4),
+        ip => {
+            daemon.disable_interface(IfKind::All)?;
+            daemon.enable_interface(IfKind::Addr(ip))
+        }
+    }
+    .context("select mDNS interfaces matching the WebSocket listener")?;
+    daemon.set_ip_check_interval(3).context("configure mDNS interface refresh")?;
+    daemon.register(service).context("register LAN Audio mDNS service")?;
+    info!(%fullname, port = cfg.ws_bind.port(), "mDNS advertisement enabled");
+
+    let _ = shutdown.recv().await;
+    // Send an mDNS goodbye before shutting down, so receivers do not keep a stopped sender.
+    match daemon.unregister(&fullname) {
+        Ok(status) => {
+            let _ = tokio::time::timeout(Duration::from_secs(1), status.recv_async()).await;
+        }
+        Err(err) => warn!(error = %err, "unable to unregister mDNS service"),
+    }
+    daemon.shutdown().context("shutdown mDNS service daemon")?;
+    Ok(())
+}
+
+fn mdns_service(cfg: &MdnsServiceConfig) -> anyhow::Result<ServiceInfo> {
     let txt = [
         ("version".to_string(), cfg.version.clone()),
         ("mode".to_string(), cfg.mode.clone()),
+        ("udp_port".to_string(), cfg.udp_port.to_string()),
     ];
-    let service = ServiceInfo::new(
-        service_type,
-        &instance_name,
-        &host_name,
-        host_ips.as_slice(),
-        cfg.ws_port,
+    // Start even without an address. mdns-sd monitors interface additions/removals
+    // and refreshes records for address-auto services.
+    Ok(ServiceInfo::new(
+        "_lan-audio._tcp.local.",
+        &mdns_instance_name(&cfg.server_name),
+        &mdns_host_name(&cfg.server_name, cfg.server_id),
+        "",
+        cfg.ws_bind.port(),
         txt.as_slice(),
     )
-    .context("create mDNS service info")?;
-    let daemon = ServiceDaemon::new().context("create mDNS service daemon")?;
-    daemon
-        .register(service)
-        .context("register LAN Audio mDNS service")?;
-
-    info!(
-        service_type,
-        instance = %instance_name,
-        host = %host_name,
-        port = cfg.ws_port,
-        "mDNS service registered"
-    );
-
-    let _ = shutdown.recv().await;
-    info!("mDNS service stopping");
-    daemon.shutdown().context("shutdown mDNS service daemon")?;
-    Ok(())
+    .context("create mDNS service info")?
+    .enable_addr_auto())
 }
 
 fn now_ms() -> u64 {
@@ -141,20 +155,6 @@ fn now_ms() -> u64 {
 }
 
 pub type SharedDiscoveryConfig = Arc<DiscoveryConfig>;
-
-fn local_ipv4_addrs() -> Vec<IpAddr> {
-    get_if_addrs()
-        .map(|interfaces| {
-            interfaces
-                .into_iter()
-                .filter_map(|iface| match iface.addr {
-                    IfAddr::V4(v4) if !v4.ip.is_loopback() => Some(IpAddr::V4(v4.ip)),
-                    _ => None,
-                })
-                .collect()
-        })
-        .unwrap_or_default()
-}
 
 fn mdns_instance_name(server_name: &str) -> String {
     let clean = server_name.trim();
@@ -167,7 +167,7 @@ fn mdns_instance_name(server_name: &str) -> String {
     }
 }
 
-fn mdns_host_name(server_name: &str) -> String {
+fn mdns_host_name(server_name: &str, server_id: Uuid) -> String {
     let mut host = server_name
         .chars()
         .map(|ch| {
@@ -183,7 +183,8 @@ fn mdns_host_name(server_name: &str) -> String {
     }
     let host = host.trim_matches('-');
     let host = if host.is_empty() { "lan-audio" } else { host };
-    format!("{host}.local.")
+    let short_host = host.chars().take(22).collect::<String>();
+    format!("{}-{}.local.", short_host.trim_end_matches('-'), server_id.simple())
 }
 
 fn discovery_targets(default_target: SocketAddr) -> Vec<SocketAddr> {
@@ -217,7 +218,8 @@ fn directed_broadcast(ip: Ipv4Addr, netmask: Ipv4Addr) -> Ipv4Addr {
 
 #[cfg(test)]
 mod tests {
-    use super::{directed_broadcast, mdns_host_name, mdns_instance_name};
+    use super::{directed_broadcast, mdns_host_name, mdns_instance_name, mdns_service, MdnsServiceConfig};
+    use uuid::Uuid;
     use std::net::Ipv4Addr;
 
     #[test]
@@ -241,7 +243,27 @@ mod tests {
             mdns_instance_name("Office PC"),
             "LAN Audio @ Office PC".to_string()
         );
-        assert_eq!(mdns_host_name("Office PC"), "office-pc.local.".to_string());
-        assert_eq!(mdns_host_name(""), "lan-audio.local.".to_string());
+        let id = Uuid::nil();
+        assert_eq!(mdns_host_name("Office PC", id), format!("office-pc-{}.local.", id.simple()));
+        assert_eq!(mdns_host_name("", id), format!("lan-audio-{}.local.", id.simple()));
+        assert_ne!(mdns_host_name("Office PC", id), mdns_host_name("Office PC", Uuid::from_u128(1)));
+        assert!(mdns_host_name(&"x".repeat(100), id).split('.').next().unwrap().len() <= 63);
+    }
+
+    #[test]
+    fn mdns_service_waits_for_interface_and_tracks_address_changes() {
+        let service = mdns_service(&MdnsServiceConfig {
+            server_id: Uuid::nil(),
+            server_name: "Office PC".to_string(),
+            ws_bind: "0.0.0.0:8181".parse().unwrap(),
+            udp_port: 8282,
+            version: "2.0.0".to_string(),
+            mode: "system".to_string(),
+        }).unwrap();
+        assert!(service.get_addresses().is_empty());
+        assert!(service.is_addr_auto());
+        assert_eq!(service.get_port(), 8181);
+        assert_eq!(service.get_property_val_str("udp_port"), Some("8282"));
+        assert_eq!(service.get_type(), "_lan-audio._tcp.local.");
     }
 }

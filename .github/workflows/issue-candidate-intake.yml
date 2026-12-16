@@ -1,0 +1,39 @@
+name: Authorized issue candidate intake
+
+on:
+  issues:
+    types: [labeled]
+
+permissions:
+  contents: read
+  issues: read
+
+jobs:
+  authorize:
+    if: >-
+      github.repository == 'MengBad/lan-audio' &&
+      github.event.label.name == 'repair-candidate' &&
+      github.event.sender.login == 'MengBad' &&
+      github.actor == 'MengBad' &&
+      github.triggering_actor == 'MengBad'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: issue-intake-${{ github.event.issue.number }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check exact label, owner identity and live issue state
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/issue_candidate_intake.py candidate-intake.json
+      - name: Save minimal intake metadata (not a build or release)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: issue-intake-${{ github.run_id }}-${{ github.run_attempt }}
+          path: candidate-intake.json
+          retention-days: 7
+          if-no-files-found: error

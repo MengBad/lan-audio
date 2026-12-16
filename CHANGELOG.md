@@ -6,10 +6,11 @@ The format follows Keep a Changelog, and this project uses `v<major.minor>[.<pat
 
 ## [2.0.1] - Unreleased
 
-- Make Island and Console appearance choices available in both apps, with dark and light Android Console modes.
+- Make Island and Console appearance choices available in both apps, preserve explicit day/night choices, and support following the system appearance.
 - Refresh Android connection and playback with accessible selected-device actions, four audio mode stops, and actual measured jitter only; omit the graph data when there is no sample.
 - Refresh desktop theme, keyboard focus and reduced-motion presentation without changing sender state or IPC. Protocol v2/Opus and legacy PCM16 rollback are unchanged.
-- This UI candidate excludes the separate mDNS auto-connect work. See the [candidate release checklist](docs/v2_0_1_ui_release.md).
+- Retain the merged mDNS discovery and auto-connect corrections, with manual and USB fallback. Add an opt-in GitHub issue preview without automatic upload or submission.
+- See the [candidate release checklist](docs/v2_0_1_ui_release.md).
 
 ## [2.0.0] - 2026-12-16
 

@@ -512,6 +512,26 @@
         .field select { width: 100%; min-width: unset; }
       }
 
+      #issueDialog {
+        position: fixed;
+        inset: 0;
+        margin: auto;
+        width: min(360px, calc(100% - 24px));
+        max-height: calc(100% - 24px);
+        overflow: auto;
+        padding: var(--sp-4);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--r-card);
+        background: var(--surface);
+        color: var(--text);
+      }
+      #issueDialog::backdrop { background: rgba(0,0,0,.65); }
+      #issueDialog > * + * { margin-top: var(--sp-3); }
+      #issueDialog h2 { font-size: 16px; }
+      #issueCategory { display: block; margin-top: var(--sp-1); max-width: 100%; }
+      #issueActions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+      #issueReportBtn, #issueActions > button { min-height: 32px; }
+      #issueError { color: var(--error-text); }
     </style>
     <link rel="stylesheet" href="dashboard-v2.css" />
   </head>
@@ -535,6 +555,28 @@
           </select>
         </div>
       </div>
+
+      <button type="button" class="theme-toggle" id="issueReportBtn" hidden></button>
+      <dialog id="issueDialog" aria-labelledby="issueTitle" aria-describedby="issueNotice">
+        <h2 id="issueTitle"></h2>
+        <p id="issueNotice"></p>
+        <p id="issueMetadata"></p>
+        <label for="issueCategory">
+          <span id="issueCategoryLabel"></span>
+          <select class="lang-toggle" id="issueCategory">
+            <option value="DISCOVERY"></option>
+            <option value="CONNECTION"></option>
+            <option value="AUDIO"></option>
+            <option value="STARTUP"></option>
+            <option value="OTHER" selected></option>
+          </select>
+        </label>
+        <p id="issueError" role="alert" hidden></p>
+        <div id="issueActions">
+          <button type="button" class="theme-toggle" id="issueCancel" autofocus></button>
+          <button type="button" class="theme-toggle" id="issueConfirm"></button>
+        </div>
+      </dialog>
 
       <!-- Banner (§6.8): error > safe-mode > update, max 1 per screen -->
       <div class="banner" id="updateBanner" role="status">
@@ -734,6 +776,18 @@
     <script>
       const I18N = {
         zh: {
+          issueReportBtn: "报告问题",
+          issueTitle: "预览公开问题报告",
+          issueNotice: "打开 GitHub 会发送下方的发送端、新建问题分类和版本。不上传日志或网络信息，也不会替你提交。请在 GitHub 填写经过脱敏的说明。",
+          issueCategoryLabel: "问题分类",
+          issue_DISCOVERY: "发现设备",
+          issue_CONNECTION: "连接",
+          issue_AUDIO: "音频",
+          issue_STARTUP: "启动",
+          issue_OTHER: "其他",
+          issueCancel: "取消",
+          issueConfirm: "前往 GitHub",
+          issueError: "无法打开 GitHub，请重试。",
           title: 'LAN Audio',
           subtitle: '将电脑的系统音频推送到 Android 手机',
           audioSourceLabel: '音频源',
@@ -902,6 +956,18 @@
           themeSystem: '跟随系统'
         },
         en: {
+          issueReportBtn: "Report a problem",
+          issueTitle: "Preview public issue",
+          issueNotice: "Opening GitHub sends only the sender, category and app version below. No logs or network information are uploaded and nothing is submitted. Add your description without sensitive details on GitHub.",
+          issueCategoryLabel: "Issue category",
+          issue_DISCOVERY: "Discovery",
+          issue_CONNECTION: "Connection",
+          issue_AUDIO: "Audio",
+          issue_STARTUP: "Startup",
+          issue_OTHER: "Other",
+          issueCancel: "Cancel",
+          issueConfirm: "Continue to GitHub",
+          issueError: "Could not open GitHub. Try again.",
           title: 'LAN Audio',
           subtitle: 'Stream computer system audio to Android devices',
           audioSourceLabel: 'Audio Source',
@@ -1407,6 +1473,13 @@
         });
       }
       function renderText() {
+        for (const id of ['issueReportBtn', 'issueTitle', 'issueNotice', 'issueCategoryLabel',
+          'issueCancel', 'issueConfirm', 'issueError']) {
+          document.getElementById(id).textContent = t(id);
+        }
+        for (const option of document.getElementById('issueCategory').options) {
+          option.textContent = t(`issue_${option.value}`);
+        }
         document.documentElement.lang = state.lang === 'zh' ? 'zh-CN' : 'en';
         document.getElementById('title').textContent = t('title');
         document.getElementById('settingsSummary').textContent = t('settingsSectionTitle');
@@ -1871,6 +1944,38 @@
 
         window.LanDashboardTheme.onSystemChange(() => {
           if (state.theme === 'system') applyTheme();
+        });
+
+        const issueBtn = document.getElementById('issueReportBtn');
+        const issueDialog = document.getElementById('issueDialog');
+        const issueCategory = document.getElementById('issueCategory');
+        const issueConfirm = document.getElementById('issueConfirm');
+        const issueError = document.getElementById('issueError');
+        (async () => {
+          try {
+            const [sender, version] = await tauriInvoke('issue_report_context');
+            document.getElementById('issueMetadata').textContent = `${sender} · v${version}`;
+            issueBtn.hidden = false;
+          } catch (_) { /* Quick reports are offered only on supported sender platforms. */ }
+        })();
+        issueBtn.addEventListener('click', () => {
+          issueCategory.value = 'OTHER';
+          issueError.hidden = true;
+          issueDialog.showModal();
+        });
+        document.getElementById('issueCancel').addEventListener('click', () => issueDialog.close());
+        issueConfirm.addEventListener('click', async () => {
+          if (issueConfirm.disabled) return;
+          issueConfirm.disabled = true;
+          issueError.hidden = true;
+          try {
+            await tauriInvoke('open_issue_report', { category: issueCategory.value });
+            issueDialog.close();
+          } catch (_) {
+            issueError.hidden = false;
+          } finally {
+            issueConfirm.disabled = false;
+          }
         });
 
         // VB-Cable download link

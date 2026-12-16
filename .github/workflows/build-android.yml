@@ -106,6 +106,10 @@ jobs:
           path: ${{ runner.temp }}/lan-audio-android-ui/*.png
           if-no-files-found: error
 
+      - name: Test Android native report privacy
+        working-directory: apps/android_flutter/android
+        run: bash ./gradlew :app:testDebugUnitTest --tests '*.QuickIssueReportContractTest' --no-daemon
+
       - name: Flutter Build Debug APK
         run: flutter build apk --debug
 

@@ -1,0 +1,25 @@
+name: LAN Audio mDNS virtual LAN
+on:
+  pull_request:
+    paths: ['.github/workflows/mdns-virtual-lan.yml', 'scripts/check_mdns_virtual_lan.sh', '.cargo/**', 'crates/**', 'Cargo.toml', 'Cargo.lock']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dns-sd:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - name: Install build and independent DNS-SD resolver dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake pkg-config libopus-dev libpulse-dev iproute2 python3-zeroconf
+      - name: Build the production headless sender
+        run: cargo +stable build --locked -p lan_audio_server --bin desktop_headless
+      - name: Resolve the sender on a separate virtual NIC and verify endpoint reachability
+        run: |
+          sudo bash scripts/check_mdns_virtual_lan.sh target/debug/desktop_headless normal
+          sudo bash scripts/check_mdns_virtual_lan.sh target/debug/desktop_headless late

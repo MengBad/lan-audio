@@ -7,6 +7,7 @@ import '../../../main.dart' show AppThemeMode, kAppVersion;
 import '../mic_status_widget.dart';
 import '../tokens/lan_themes.dart';
 import '../widgets/lan_theme_picker.dart';
+import '../widgets/quick_issue_report.dart';
 
 /// Settings tab page (index 2) with grouped card layout.
 ///
@@ -727,6 +728,7 @@ class SettingsPage extends StatelessWidget {
         ),
 
         // ── Expandable debug info card ──
+        QuickIssueReportTile(isZh: isZh, appVersion: kAppVersion),
         _buildDebugInfoCard(context),
       ],
     );

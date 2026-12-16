@@ -219,6 +219,7 @@ class ConnectPage extends StatelessWidget {
         const SizedBox(height: 8),
         if (servers.isEmpty)
           Semantics(
+            key: const Key('lan_discovery_status'),
             liveRegion: true,
             child: _Panel(
               child: Column(
@@ -233,6 +234,7 @@ class ConnectPage extends StatelessWidget {
                     scanning
                         ? _t('正在查找局域网服务器', 'Looking for LAN servers')
                         : _t('未发现局域网服务器', 'No LAN servers found'),
+                    key: const Key('lan_discovery_status_title'),
                     style: _sectionStyle(context),
                   ),
                   const SizedBox(height: 4),
@@ -258,8 +260,10 @@ class ConnectPage extends StatelessWidget {
             child: _SenderRow(
               key: ValueKey('lan_server_${server.serverId}'),
               name: server.serverName,
-              detail: '${server.host}:${server.wsPort}',
-              badge: _sourceLabel(server.discoverySource),
+              detail: [
+                '${server.host}:${server.wsPort}',
+                if (_sourceLabel(server.discoverySource) case final source?) source,
+              ].join(' · '),
               trailingText: isRecentHost(server.host)
                   ? _t('最近使用', 'Recent')
                   : null,
