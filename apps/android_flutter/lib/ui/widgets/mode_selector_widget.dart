@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../widgets/capsule_button.dart';
 import '../audio_console_theme.dart';
+import '../tokens/lan_themes.dart';
 
 class ModeSelectorItem {
   const ModeSelectorItem({
@@ -38,6 +39,7 @@ class ModeSelectorWidget extends StatelessWidget {
     required this.selectedId,
     required this.enabled,
     required this.onSelected,
+    this.asDial = false,
     super.key,
   });
 
@@ -45,6 +47,7 @@ class ModeSelectorWidget extends StatelessWidget {
   final String selectedId;
   final bool enabled;
   final ValueChanged<String> onSelected;
+  final bool asDial;
 
   /// Approximate intrinsic width of one capsule: label text width plus
   /// horizontal padding (2 x 16) and border (2 x 1). Measured with a
@@ -53,10 +56,7 @@ class ModeSelectorWidget extends StatelessWidget {
     final painter = TextPainter(
       text: TextSpan(
         text: label,
-        style: const TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w500,
-        ),
+        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
       ),
       textDirection: TextDirection.ltr,
       textScaler: textScaler,
@@ -68,6 +68,62 @@ class ModeSelectorWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (asDial) {
+      final palette = Theme.of(context).colorScheme;
+      final marker = context.lanShape.modeStyle;
+      return Row(
+        children: [
+          for (final item in items)
+            Expanded(
+              child: Semantics(
+                button: true,
+                selected: item.id == selectedId,
+                enabled: enabled,
+                child: InkWell(
+                  key: Key('mode_button_${item.id}'),
+                  onTap: enabled ? () => onSelected(item.id) : null,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    child: Column(
+                      children: [
+                        SizedBox(
+                          height: 15,
+                          child: Align(
+                            alignment: Alignment.bottomCenter,
+                            child: Container(
+                              width: marker == ModeStyle.bubbles ? 10 : 2,
+                              height: item.id == selectedId
+                                  ? (marker == ModeStyle.bubbles ? 10 : 15)
+                                  : (marker == ModeStyle.bubbles ? 6 : 9),
+                              decoration: BoxDecoration(
+                                color: item.id == selectedId ? palette.primary : palette.outline,
+                                borderRadius: marker == ModeStyle.bubbles
+                                    ? BorderRadius.circular(10)
+                                    : null,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        Text(
+                          item.name,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: palette.onSurface,
+                            fontWeight: item.id == selectedId
+                                ? FontWeight.bold
+                                : FontWeight.normal,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      );
+    }
     return Opacity(
       opacity: enabled ? 1.0 : 0.5,
       child: LayoutBuilder(
@@ -81,23 +137,21 @@ class ModeSelectorWidget extends StatelessWidget {
             for (final item in items) _capsuleWidth(item.name, textScaler),
           ];
           final gaps = items.length > 1 ? gap * (items.length - 1) : 0.0;
-          final totalWidth =
-              widths.fold<double>(0, (a, b) => a + b) + gaps;
+          final totalWidth = widths.fold<double>(0, (a, b) => a + b) + gaps;
           final widest = widths.fold<double>(0, math.max);
-          final equalWidth =
-              hasBounded && items.isNotEmpty
-                  ? (available - gaps) / items.length
-                  : 0.0;
+          final equalWidth = hasBounded && items.isNotEmpty
+              ? (available - gaps) / items.length
+              : 0.0;
 
           List<Widget> rowChildren(double? width) => <Widget>[
-                for (var i = 0; i < items.length; i++)
-                  Padding(
-                    padding: EdgeInsets.only(
-                      right: i == items.length - 1 ? 0 : gap,
-                    ),
-                    child: _capsule(items[i], width),
-                  ),
-              ];
+            for (var i = 0; i < items.length; i++)
+              Padding(
+                padding: EdgeInsets.only(
+                  right: i == items.length - 1 ? 0 : gap,
+                ),
+                child: _capsule(items[i], width),
+              ),
+          ];
 
           // 1. Equal-width fill: the shared width still fits the widest label.
           if (hasBounded && equalWidth >= widest) {

@@ -23,6 +23,7 @@ class LatencyChartWidget extends StatefulWidget {
     this.refreshInterval = const Duration(milliseconds: 500),
     this.windowSeconds = 60,
     this.height = 100,
+    this.showJitter = false,
   });
 
   /// Live current latency snapshot (in ms).
@@ -35,6 +36,7 @@ class LatencyChartWidget extends StatefulWidget {
   final Duration refreshInterval;
   final int windowSeconds;
   final double height;
+  final bool showJitter;
 
   @override
   State<LatencyChartWidget> createState() => _LatencyChartWidgetState();
@@ -69,6 +71,11 @@ class _LatencyChartWidgetState extends State<LatencyChartWidget> {
     final base = widget.baselineLatencyMs();
     setState(() {
       if (base != null && base.isFinite) _lastBaseline = base;
+      if (widget.showJitter && (cur == null || !cur.isFinite || cur < 0)) {
+        _current.clear();
+        _lastCurrent = 0;
+        return;
+      }
       final v = cur ?? (_current.isNotEmpty ? _current.last : 0.0);
       _lastCurrent = v.isFinite ? v : 0.0;
       _current.add(_lastCurrent);
@@ -82,14 +89,20 @@ class _LatencyChartWidgetState extends State<LatencyChartWidget> {
 
   @override
   Widget build(BuildContext context) {
-    final currentText = _lastCurrent > 0 ? '${_lastCurrent.round()}ms' : '--';
+    final hasSample = widget.showJitter
+        ? _current.isNotEmpty
+        : _lastCurrent > 0;
+    final currentText = hasSample
+        ? '${_lastCurrent.toStringAsFixed(widget.showJitter ? 1 : 0)} ms'
+        : '—';
+    final palette = Theme.of(context).colorScheme;
 
     return Container(
       constraints: BoxConstraints(minHeight: widget.height),
       decoration: BoxDecoration(
-        color: AudioConsoleColors.bg2,
+        color: palette.surfaceContainerLow,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AudioConsoleColors.border),
+        border: Border.all(color: palette.outlineVariant),
       ),
       padding: const EdgeInsets.fromLTRB(6, 8, 10, 6),
       child: Column(
@@ -104,44 +117,54 @@ class _LatencyChartWidgetState extends State<LatencyChartWidget> {
             runSpacing: 4,
             children: [
               Text(
-                tr('延迟', 'Latency'),
+                widget.showJitter ? tr('抖动', 'Jitter') : tr('延迟', 'Latency'),
                 style: AudioConsoleType.caption(
-                  color: AudioConsoleColors.text2,
+                  color: palette.onSurfaceVariant,
                 ),
               ),
-              _LegendDot(
-                color: AudioConsoleColors.teal,
-                label: tr('当前', 'Now'),
-              ),
-              _LegendDot(
-                color: AudioConsoleColors.info,
-                label: tr('基线', 'Base'),
-                dashed: true,
-              ),
+              if (!widget.showJitter)
+                _LegendDot(
+                  color: AudioConsoleColors.teal,
+                  label: tr('当前', 'Now'),
+                ),
+              if (!widget.showJitter)
+                _LegendDot(
+                  color: AudioConsoleColors.info,
+                  label: tr('基线', 'Base'),
+                  dashed: true,
+                ),
               Text(
                 currentText,
-                style: const TextStyle(
+                style: TextStyle(
                   fontFamily: AudioConsoleType.monoFamily,
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
-                  color: AudioConsoleColors.teal,
+                  color: palette.primary,
                 ),
               ),
             ],
           ),
           const SizedBox(height: 4),
-          SizedBox(
-            height: (widget.height - 36)
-                .clamp(24.0, double.infinity)
-                .toDouble(),
-            child: CustomPaint(
-              painter: _LatencyAreaPainter(
-                current: List<double>.unmodifiable(_current),
-                baseline: _lastBaseline,
-                maxSamples: _maxSamples,
+          if (widget.showJitter && !hasSample)
+            Text(
+              tr('暂无实测数据', 'No measured samples'),
+              style: TextStyle(color: palette.onSurfaceVariant),
+            )
+          else
+            SizedBox(
+              height: (widget.height - 36)
+                  .clamp(24.0, double.infinity)
+                  .toDouble(),
+              child: CustomPaint(
+                painter: _LatencyAreaPainter(
+                  current: List<double>.unmodifiable(_current),
+                  baseline: _lastBaseline,
+                  maxSamples: _maxSamples,
+                  palette: palette,
+                  plottingJitter: widget.showJitter,
+                ),
               ),
             ),
-          ),
         ],
       ),
     );
@@ -226,16 +249,20 @@ class _LatencyAreaPainter extends CustomPainter {
     required this.current,
     required this.baseline,
     required this.maxSamples,
+    required this.palette,
+    required this.plottingJitter,
   });
 
   final List<double> current;
   final double baseline;
   final int maxSamples;
 
-  static const Color currentColor = AudioConsoleColors.teal;
-  static const Color baselineColor = AudioConsoleColors.info;
-  static const Color gridColor = Color.fromRGBO(255, 255, 255, 0.05);
-  static const Color axisLabelColor = AudioConsoleColors.text3;
+  final ColorScheme palette;
+  final bool plottingJitter;
+  Color get currentColor => palette.primary;
+  Color get baselineColor => palette.secondary;
+  Color get gridColor => palette.outlineVariant.withValues(alpha: .55);
+  Color get axisLabelColor => palette.onSurfaceVariant;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -256,10 +283,10 @@ class _LatencyAreaPainter extends CustomPainter {
     for (final v in current) {
       if (v > mx) mx = v;
     }
-    maxVal = (mx * 1.2).clamp(50.0, 1000.0);
+    maxVal = (mx * 1.2).clamp(plottingJitter ? 2.0 : 50.0, 1000.0);
 
     _drawGrid(canvas, plotRect, maxVal);
-    _drawBaseline(canvas, plotRect, maxVal);
+    if (!plottingJitter) _drawBaseline(canvas, plotRect, maxVal);
     if (current.isNotEmpty) {
       _drawCurrentSeries(canvas, plotRect, maxVal);
     }
@@ -427,6 +454,9 @@ class _LatencyAreaPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _LatencyAreaPainter oldDelegate) {
-    return oldDelegate.current != current || oldDelegate.baseline != baseline;
+    return oldDelegate.current != current ||
+        oldDelegate.baseline != baseline ||
+        oldDelegate.palette != palette ||
+        oldDelegate.plottingJitter != plottingJitter;
   }
 }

@@ -4,10 +4,19 @@ All notable changes to LAN Audio are documented in this file.
 
 The format follows Keep a Changelog, and this project uses `v<major.minor>[.<patch>]` release tags.
 
-## [2.0.0] - Unreleased
+## [2.0.1] - Unreleased
+
+- Make Island and Console appearance choices available in both apps, preserve explicit day/night choices, and support following the system appearance.
+- Refresh Android connection and playback with accessible selected-device actions, four audio mode stops, and actual measured jitter only; omit the graph data when there is no sample.
+- Refresh desktop theme, keyboard focus and reduced-motion presentation without changing sender state or IPC. Protocol v2/Opus and legacy PCM16 rollback are unchanged.
+- Retain the merged mDNS discovery and auto-connect corrections, with manual and USB fallback. Add an opt-in GitHub issue preview without automatic upload or submission.
+- The v2.0.1 Windows installer is intentionally not Authenticode-signed; SHA-256 integrity verification and all other release checks remain required. Keep Windows protections enabled.
+- See the [candidate release checklist](docs/v2_0_1_ui_release.md).
+
+## [2.0.0] - 2026-12-16
 
 - Revamped the desktop dashboard and Android Play experience, including responsive layouts, clear connection actions, and reduced-motion behavior.
-- Added experimental Linux and macOS system-audio sender paths and cross-platform build checks. Windows loopback remains the stable default; real-device acceptance and platform packaging remain pending.
+- Added Linux and macOS system-audio sender paths and cross-platform build checks. The stable assets cover Windows/Linux senders and Android; macOS was not included in the stable packages.
 - Added a baseline comparison tool for collecting performance evidence without claiming a performance gain. The default v2/Opus stream and legacy/PCM16 rollback remain in place.
 - See the [candidate plan and acceptance gates](docs/vnext_2_0.md) before tagging or publishing.
 

@@ -19,7 +19,11 @@ $major = [int]$Matches[1]
 $minor = [int]$Matches[2]
 $patch = if ($Matches[3]) { [int]$Matches[3] } else { 0 }
 $semver = "$major.$minor.$patch"
-$androidCode = 2000 + ($major * 1000) + ($minor * 10) + $patch
+$pythonName = if ($IsWindows) { 'python' } else { 'python3' }
+$python = Get-Command $pythonName -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+if (-not $python) { throw 'Python 3 is required for canonical Android versionCode validation' }
+$androidCode = & $python.Source (Join-Path $PSScriptRoot 'android_version_code.py') $short
+if ($LASTEXITCODE -ne 0 -or "$androidCode" -notmatch '^\d+$') { throw "Could not compute Android versionCode for $short" }
 $lf = [string][char]10
 $crlfSeq = [string][char]13 + $lf
 

@@ -1,4 +1,4 @@
-当前版本（短版本）：`2.0.0`
+当前版本（短版本）：`2.0.1`
 
 最新稳定版仍为 v1.23。[v2.0.0-rc.1](https://github.com/MengBad/lan-audio/releases/tag/v2.0.0-rc.1) 已预发布。正式 v2 的发送端范围为 Windows 和 Linux；macOS 仍为实验功能。
 

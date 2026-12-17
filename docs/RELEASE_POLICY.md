@@ -3,7 +3,7 @@
 ## Current Release State
 
 - Latest shipped release: `v1.23`
-- Current version (short version): `2.0.0`
+- Current version (short version): `2.0.1`
 - Candidate state: unreleased; new evidence required before publishing
 - Tracked gate decision for the latest shipped release: `allow_release` (historical; does not apply to v2.0.0)
 - FORCE_RELEASE: `false` (set `FORCE_RELEASE=true` or pass `-ForceRelease` to `scripts/release.ps1`; only manual acceptance fields are overridden and recorded as `human_override` in `artifacts/release/acceptance_gate.json`; validation, packaging, CI, blocking codes and rollback-contract checks still run)
@@ -24,7 +24,7 @@ Rules:
 - short version: `major.minor` or `major.minor.patch`
 - git tag: `v<major.minor>` or `v<major.minor.patch>`
 - Rust/Tauri semver: `<major.minor>.0` or `<major.minor.patch>`
-- Android `versionCode`: `2000 + major * 1000 + minor * 10 + patch` (`patch` defaults to `0`)
+- Android `versionCode`: derive it from `VERSION` with `python3 scripts/android_version_code.py <version>` (Python 3; an omitted patch is zero). The original v1 build formula and historical v2.0.0 code (4000) are preserved. From v2.0.1 onward use `8000 + (major - 2) * 10000000 + minor * 10000 + patch` (minor < 1000, patch < 10000, code ≤ 2100000000). Thus v2.0.1 uses 8001, above the published v1.23 (7230) and v2.0.0-rc.1 (8000); all subsequent supported stable versions increase.
 
 ## Required Local Validation
 

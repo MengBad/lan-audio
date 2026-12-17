@@ -155,8 +155,9 @@ jobs:
           test "$(dpkg-deb -f "${packages[0]}" Architecture)" = amd64
           dpkg-deb -f "${packages[0]}" Depends | grep -Eq '(^|[ ,])libpulse0([ (,]|$)'
           cp "${packages[0]}" "release-assets/lan-audio-sender-$TAG-linux-x64.deb"
-      - name: Bundle the unsigned Windows installer for v2.0.0, matching the v1 signing policy
-        if: runner.os == 'Windows' && needs.preflight.outputs.tag == 'v2.0.0'
+      - name: Bundle and verify the unsigned Windows installer for v2.0.0 or v2.0.1
+        # Exact versions only. v2.0.1 changes Windows signing, not any other release gate.
+        if: runner.os == 'Windows' && (needs.preflight.outputs.tag == 'v2.0.0' || needs.preflight.outputs.tag == 'v2.0.1')
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -182,12 +183,19 @@ jobs:
           }
           $packages = @(Get-ChildItem "target/$env:RUST_TARGET/release/bundle/nsis/*.exe")
           if ($packages.Count -ne 1 -or $packages[0].Length -le 0) { throw 'Expected one nonempty Windows installer' }
-          if ((Get-AuthenticodeSignature -LiteralPath $packages[0].FullName).Status -ne 'NotSigned') {
-            throw 'This release path expects the original v1 unsigned Windows distribution policy'
+          if ($env:TAG -ceq 'v2.0.1') {
+            $binary = Join-Path $PWD "target/$env:RUST_TARGET/release/lan_audio_desktop.exe"
+            & ./scripts/assert_v2_unsigned_windows.ps1 -BinaryPath $binary -InstallerPath $packages[0].FullName
+          } elseif ($env:TAG -ceq 'v2.0.0') {
+            if ((Get-AuthenticodeSignature -LiteralPath $packages[0].FullName).Status -ne 'NotSigned') {
+              throw 'This release path expects the original v1 unsigned Windows distribution policy'
+            }
+          } else {
+            throw 'Unsigned Windows builds are not allowed for this release tag'
           }
           Copy-Item -LiteralPath $packages[0].FullName "release-assets/lan-audio-sender-$env:TAG-windows-x64-setup.exe"
       - name: Authenticode sign Windows binary and installer
-        if: runner.os == 'Windows' && needs.preflight.outputs.tag != 'v2.0.0'
+        if: runner.os == 'Windows' && needs.preflight.outputs.tag != 'v2.0.0' && needs.preflight.outputs.tag != 'v2.0.1'
         shell: pwsh
         env:
           PFX_BASE64: ${{ secrets.LAN_AUDIO_WINDOWS_SIGNING_PFX_BASE64 }}
@@ -295,9 +303,7 @@ jobs:
           umask 077
           trap 'rm -f android/lan-audio-release.jks android/local.properties' EXIT
           printf '%s' "$P12_BASE64" | base64 --decode > android/lan-audio-release.jks
-          version_parts="${VERSION//./ }"
-          read -r major minor patch <<< "$version_parts"
-          number=$((2000 + major * 1000 + minor * 10 + patch))
+          number="$(python3 ../../scripts/android_version_code.py "$VERSION")"
           printf 'sdk.dir=%s\nflutter.sdk=%s\nflutter.buildMode=release\nflutter.versionName=%s\nflutter.versionCode=%s\n' \
             "$ANDROID_HOME" "$FLUTTER_ROOT" "$VERSION" "$number" > android/local.properties
           printf 'lanAudio.releaseStoreFile=../lan-audio-release.jks\nlanAudio.releaseStorePassword=%s\nlanAudio.releaseKeyAlias=%s\nlanAudio.releaseKeyPassword=%s\n' \
@@ -343,6 +349,56 @@ jobs:
           path: release-assets/
           if-no-files-found: error
           retention-days: 30
+
+  android-upgrade:
+    name: Verify signed Android in-place upgrades
+    if: inputs.operation == 'stage' && needs.preflight.outputs.tag != 'v2.0.0'
+    needs: [preflight, android]
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: ${{ needs.preflight.outputs.source }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: v2-staged-android
+          path: ${{ runner.temp }}/signed-upgrade
+      - name: Check the artifact came from the reviewed source
+        env:
+          CANDIDATE_DIR: ${{ runner.temp }}/signed-upgrade
+          EXPECTED_SOURCE: ${{ needs.preflight.outputs.source }}
+        run: test "$(cat "$CANDIDATE_DIR/source-android.sha")" = "$EXPECTED_SOURCE"
+      - name: Install emulator prerequisites
+        run: |
+          set -euo pipefail
+          sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y --no-install-recommends libpulse0
+          sudo chown "$USER" /dev/kvm
+          sudo chmod u+rw /dev/kvm
+          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK required}}"
+          "$sdk/cmdline-tools/latest/bin/sdkmanager" 'build-tools;35.0.1'
+      - name: Run exact APK upgrades on a disposable emulator
+        uses: ReactiveCircus/android-emulator-runner@1dcd0090116d15e7c562f8db72807de5e036a4ed # v2.34.0
+        env:
+          CANDIDATE_DIR: ${{ runner.temp }}/signed-upgrade
+          TAG: ${{ needs.preflight.outputs.tag }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-port: 5554
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim
+          script: >-
+            bash scripts/test_android_release_upgrade.sh
+            "$CANDIDATE_DIR/lan-audio-android-x86_64-$TAG.apk"
+            "$(python3 scripts/android_version_code.py "$VERSION")" emulator-5554
 
   verify:
     if: inputs.operation == 'publish'
@@ -406,6 +462,14 @@ jobs:
             and .head_repository.full_name == $repo
             and (.path | split("@")[0]) == ".github/workflows/vnext-release.yml"
           ' <<< "$run" >/dev/null
+          if [[ "$TAG" != v2.0.0 ]]; then
+            attempt="$(jq -er '.run_attempt | select(type == "number" and . > 0)' <<< "$run")"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$STAGE_RUN/attempts/$attempt/jobs?per_page=100" |
+              jq -e '[.jobs[] | select(
+                .name == "Verify signed Android in-place upgrades" and
+                .status == "completed" and .conclusion == "success"
+              )] | length == 1' >/dev/null
+          fi
           stage_head="$(jq -er '.head_sha | select(test("^[0-9a-f]{40}$"))' <<< "$run")"
           git merge-base --is-ancestor "$stage_head" "$GITHUB_SHA"
           workflow=".github/workflows/vnext-release.yml"
@@ -513,6 +577,12 @@ jobs:
               echo '验证范围：两遍代码审查，未运行自动化或实体设备测试。Android APK 沿用 v1.23 签名密钥；Windows 安装包与 v1.23 一样无 Authenticode 签名。'
             else
               printf 'Physical acceptance evidence: `%s`\n' "$EVIDENCE"
+            fi
+            if [[ "$TAG" == v2.0.1 ]]; then
+              echo
+              echo 'Windows x64: this installer is not Authenticode-signed. Windows or organizational policy may warn or block installation. Keep security protections enabled.'
+              echo
+              echo 'Windows x64：本安装包没有 Authenticode 签名，Windows 或单位策略可能提示风险或阻止安装。请保持系统安全保护开启。'
             fi
             echo
             echo 'See SHA256SUMS.txt for download integrity.'

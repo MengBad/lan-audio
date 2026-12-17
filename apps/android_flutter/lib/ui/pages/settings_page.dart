@@ -5,6 +5,8 @@ import '../../widgets/capsule_button.dart';
 import '../audio_console_theme.dart';
 import '../../../main.dart' show AppThemeMode, kAppVersion;
 import '../mic_status_widget.dart';
+import '../tokens/lan_themes.dart';
+import '../widgets/lan_theme_picker.dart';
 import '../widgets/quick_issue_report.dart';
 
 /// Settings tab page (index 2) with grouped card layout.
@@ -50,6 +52,7 @@ class SettingsPage extends StatelessWidget {
     required this.lang,
     required this.onLangChanged,
     required this.themeMode,
+    this.consoleThemeMode = AppThemeMode.console,
     required this.onThemeModeChanged,
     required this.onOpenPowerSavingGuide,
     required this.onCheckUpdate,
@@ -104,6 +107,7 @@ class SettingsPage extends StatelessWidget {
   final ValueChanged<String> onLangChanged;
   // ── Theme (UI spec §10 decision ③) ──
   final AppThemeMode themeMode;
+  final AppThemeMode consoleThemeMode;
   final ValueChanged<AppThemeMode> onThemeModeChanged;
   final VoidCallback onOpenPowerSavingGuide;
   final VoidCallback onCheckUpdate;
@@ -126,7 +130,7 @@ class SettingsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AudioConsoleColors.bg,
+      backgroundColor: context.lan.bg,
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(
@@ -139,27 +143,27 @@ class SettingsPage extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // ─── Section: 播放设置 (Playback) ───
-              _buildSection(
+              _buildSection(context,
                 title: tr('播放设置', 'Playback'),
-                child: _buildPlaybackContent(),
+                child: _buildPlaybackContent(context),
               ),
 
               // ─── Section: 音频处理 (Audio Processing) ───
-              _buildSection(
+              _buildSection(context,
                 title: tr('音频处理', 'Audio Processing'),
-                child: _buildAudioProcessingContent(),
+                child: _buildAudioProcessingContent(context),
               ),
 
               // ─── Section: 麦克风 (Microphone) ───
-              _buildSection(
+              _buildSection(context,
                 title: tr('麦克风', 'Microphone'),
                 child: _buildMicrophoneContent(),
               ),
 
               // ─── Section: 应用设置 (App Settings) ───
-              _buildSection(
+              _buildSection(context,
                 title: tr('应用设置', 'App Settings'),
-                child: _buildAppSettingsContent(),
+                child: _buildAppSettingsContent(context),
               ),
             ],
           ),
@@ -170,7 +174,7 @@ class SettingsPage extends StatelessWidget {
 
   // ─── Playback Section (Codec + Buffer) ───
 
-  Widget _buildPlaybackContent() {
+  Widget _buildPlaybackContent(BuildContext context) {
     final bool customBufferEnabled = customBufferMs != null;
     final int displayBufferMs = customBufferMs ?? 80;
 
@@ -180,7 +184,7 @@ class SettingsPage extends StatelessWidget {
         // ── Codec selector ──
         Text(
           tr('编解码器', 'Codec'),
-          style: AudioConsoleType.body(color: AudioConsoleColors.text2),
+          style: AudioConsoleType.body(color: context.lan.text2),
         ),
         const SizedBox(height: AudioConsoleSpacing.xs),
         Wrap(
@@ -220,7 +224,7 @@ class SettingsPage extends StatelessWidget {
             Expanded(
               child: Text(
                 tr('事件同步补包', 'Event-sync retransmission'),
-                style: AudioConsoleType.body(),
+                style: AudioConsoleType.body(color: context.lan.text),
               ),
             ),
             Switch(
@@ -233,7 +237,7 @@ class SettingsPage extends StatelessWidget {
         Text(
           tr('默认关闭；开启后按序号请求补包',
               'Off by default; requests bounded seq recovery when enabled'),
-          style: AudioConsoleType.monoMeta(color: AudioConsoleColors.text2),
+          style: AudioConsoleType.monoMeta(color: context.lan.text2),
         ),
 
         const SizedBox(height: AudioConsoleSpacing.xl),
@@ -241,7 +245,7 @@ class SettingsPage extends StatelessWidget {
         // ── Buffer display ──
         Text(
           tr('缓冲区', 'Buffer'),
-          style: AudioConsoleType.body(color: AudioConsoleColors.text2),
+          style: AudioConsoleType.body(color: context.lan.text2),
         ),
         const SizedBox(height: AudioConsoleSpacing.xs),
         // Large teal number with "ms" suffix
@@ -251,12 +255,12 @@ class SettingsPage extends StatelessWidget {
           children: [
             Text(
               '$displayBufferMs',
-              style: AudioConsoleType.monoValue().copyWith(fontSize: 32),
+              style: AudioConsoleType.monoValue(color: context.lan.text).copyWith(fontSize: 32),
             ),
             const SizedBox(width: 4),
             Text(
               'ms',
-              style: AudioConsoleType.monoValue().copyWith(fontSize: 16),
+              style: AudioConsoleType.monoValue(color: context.lan.text).copyWith(fontSize: 16),
             ),
           ],
         ),
@@ -264,7 +268,7 @@ class SettingsPage extends StatelessWidget {
         // Subtitle: recommended range
         Text(
           tr('推荐: 60-120ms', 'Recommended: 60-120ms'),
-          style: AudioConsoleType.monoMeta(color: AudioConsoleColors.text2),
+          style: AudioConsoleType.monoMeta(color: context.lan.text2),
         ),
 
         const SizedBox(height: AudioConsoleSpacing.md),
@@ -275,7 +279,7 @@ class SettingsPage extends StatelessWidget {
           children: [
             Text(
               tr('自定义缓冲', 'Custom Buffer'),
-              style: AudioConsoleType.body(),
+              style: AudioConsoleType.body(color: context.lan.text),
             ),
             Switch(
               value: customBufferEnabled,
@@ -286,7 +290,7 @@ class SettingsPage extends StatelessWidget {
                   onBufferMsChanged?.call(null);
                 }
               },
-              activeThumbColor: AudioConsoleColors.teal,
+              activeThumbColor: context.lan.teal,
             ),
           ],
         ),
@@ -302,10 +306,10 @@ class SettingsPage extends StatelessWidget {
                     const SizedBox(height: AudioConsoleSpacing.xs),
                     SliderTheme(
                       data: SliderThemeData(
-                        activeTrackColor: AudioConsoleColors.teal,
-                        inactiveTrackColor: AudioConsoleColors.surface2,
-                        thumbColor: AudioConsoleColors.teal,
-                        overlayColor: AudioConsoleColors.tealDim,
+                        activeTrackColor: context.lan.teal,
+                        inactiveTrackColor: context.lan.surface2,
+                        thumbColor: context.lan.teal,
+                        overlayColor: context.lan.tealDim,
                         trackHeight: 4,
                         thumbShape:
                             const RoundSliderThumbShape(enabledThumbRadius: 7),
@@ -327,12 +331,12 @@ class SettingsPage extends StatelessWidget {
                         Text(
                           '10ms',
                           style: AudioConsoleType.monoMeta(
-                              color: AudioConsoleColors.text3),
+                              color: context.lan.text3),
                         ),
                         Text(
                           '200ms',
                           style: AudioConsoleType.monoMeta(
-                              color: AudioConsoleColors.text3),
+                              color: context.lan.text3),
                         ),
                       ],
                     ),
@@ -355,7 +359,7 @@ class SettingsPage extends StatelessWidget {
 
   // ─── Audio Processing Section ───
 
-  Widget _buildAudioProcessingContent() {
+  Widget _buildAudioProcessingContent(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -365,13 +369,13 @@ class SettingsPage extends StatelessWidget {
           children: [
             Text(
               tr('均衡器', 'Equalizer'),
-              style: AudioConsoleType.body(),
+              style: AudioConsoleType.body(color: context.lan.text),
             ),
             Switch(
               value: eqEnabled,
               onChanged: (value) => onSetEq(enabled: value),
-              activeTrackColor: AudioConsoleColors.tealDim,
-              activeThumbColor: AudioConsoleColors.teal,
+              activeTrackColor: context.lan.tealDim,
+              activeThumbColor: context.lan.teal,
             ),
           ],
         ),
@@ -418,19 +422,19 @@ class SettingsPage extends StatelessWidget {
               ? Column(
                   children: [
                     const SizedBox(height: AudioConsoleSpacing.sm),
-                    _buildEqBar(
+                    _buildEqBar(context,
                       label: tr('低', 'Low'),
                       valueDb: eqLowDb,
                       onChanged: (v) => onSetEq(lowDb: v),
                     ),
                     const SizedBox(height: AudioConsoleSpacing.xs),
-                    _buildEqBar(
+                    _buildEqBar(context,
                       label: tr('中', 'Mid'),
                       valueDb: eqMidDb,
                       onChanged: (v) => onSetEq(midDb: v),
                     ),
                     const SizedBox(height: AudioConsoleSpacing.xs),
-                    _buildEqBar(
+                    _buildEqBar(context,
                       label: tr('高', 'High'),
                       valueDb: eqHighDb,
                       onChanged: (v) => onSetEq(highDb: v),
@@ -443,7 +447,7 @@ class SettingsPage extends StatelessWidget {
         const SizedBox(height: AudioConsoleSpacing.lg),
 
         // Divider between EQ and loudness
-        Divider(color: AudioConsoleColors.border, height: 1),
+        Divider(color: context.lan.border, height: 1),
         const SizedBox(height: AudioConsoleSpacing.lg),
 
         // Loudness normalization toggle
@@ -452,13 +456,13 @@ class SettingsPage extends StatelessWidget {
           children: [
             Text(
               tr('响度标准化', 'Loudness Normalization'),
-              style: AudioConsoleType.body(),
+              style: AudioConsoleType.body(color: context.lan.text),
             ),
             Switch(
               value: loudnessNormalizationEnabled,
               onChanged: onSetLoudnessNormalization,
-              activeTrackColor: AudioConsoleColors.tealDim,
-              activeThumbColor: AudioConsoleColors.teal,
+              activeTrackColor: context.lan.tealDim,
+              activeThumbColor: context.lan.teal,
             ),
           ],
         ),
@@ -468,7 +472,7 @@ class SettingsPage extends StatelessWidget {
         // Master Gain / Preamp slider
         Text(
           tr('主增益 / 前置放大', 'Master Gain / Preamp'),
-          style: AudioConsoleType.body(),
+          style: AudioConsoleType.body(color: context.lan.text),
         ),
         const SizedBox(height: AudioConsoleSpacing.xs),
         Row(
@@ -476,10 +480,10 @@ class SettingsPage extends StatelessWidget {
             Expanded(
               child: SliderTheme(
                 data: SliderThemeData(
-                  activeTrackColor: AudioConsoleColors.teal,
-                  inactiveTrackColor: AudioConsoleColors.surface2,
-                  thumbColor: AudioConsoleColors.teal,
-                  overlayColor: AudioConsoleColors.tealDim,
+                  activeTrackColor: context.lan.teal,
+                  inactiveTrackColor: context.lan.surface2,
+                  thumbColor: context.lan.teal,
+                  overlayColor: context.lan.tealDim,
                   trackHeight: 4,
                   thumbShape:
                       const RoundSliderThumbShape(enabledThumbRadius: 7),
@@ -503,7 +507,7 @@ class SettingsPage extends StatelessWidget {
                 key: const Key('settings_master_gain_value'),
                 '+${masterGainDb.toStringAsFixed(0)} dB',
                 textAlign: TextAlign.right,
-                style: AudioConsoleType.monoMeta(color: AudioConsoleColors.teal),
+                style: AudioConsoleType.monoMeta(color: context.lan.teal),
               ),
             ),
           ],
@@ -512,14 +516,14 @@ class SettingsPage extends StatelessWidget {
         Text(
           tr('0 dB 为关闭；高增益时限幅器可能压缩峰值。',
               '0 dB is off; the limiter may cap clean gain at high levels.'),
-          style: AudioConsoleType.body(color: AudioConsoleColors.text2),
+          style: AudioConsoleType.body(color: context.lan.text2),
         ),
       ],
     );
   }
 
   /// Builds a single horizontal EQ bar with label, slider, and dB value.
-  Widget _buildEqBar({
+  Widget _buildEqBar(BuildContext context, {
     required String label,
     required int valueDb,
     required ValueChanged<int> onChanged,
@@ -534,7 +538,7 @@ class SettingsPage extends StatelessWidget {
           width: 32,
           child: Text(
             label,
-            style: AudioConsoleType.body(color: AudioConsoleColors.text2),
+            style: AudioConsoleType.body(color: context.lan.text2),
           ),
         ),
         const SizedBox(width: AudioConsoleSpacing.xs),
@@ -542,10 +546,10 @@ class SettingsPage extends StatelessWidget {
         Expanded(
           child: SliderTheme(
             data: SliderThemeData(
-              activeTrackColor: AudioConsoleColors.teal,
-              inactiveTrackColor: AudioConsoleColors.surface2,
-              thumbColor: AudioConsoleColors.teal,
-              overlayColor: AudioConsoleColors.tealDim,
+              activeTrackColor: context.lan.teal,
+              inactiveTrackColor: context.lan.surface2,
+              thumbColor: context.lan.teal,
+              overlayColor: context.lan.tealDim,
               trackHeight: 4,
               thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
             ),
@@ -566,7 +570,7 @@ class SettingsPage extends StatelessWidget {
           child: Text(
             '${valueDb > 0 ? '+' : ''}${valueDb}dB',
             textAlign: TextAlign.right,
-            style: AudioConsoleType.monoMeta(color: AudioConsoleColors.teal),
+            style: AudioConsoleType.monoMeta(color: context.lan.teal),
           ),
         ),
       ],
@@ -587,14 +591,14 @@ class SettingsPage extends StatelessWidget {
   }
 
   /// Builds the app settings content with language, theme, update, toggles, and debug info.
-  Widget _buildAppSettingsContent() {
+  Widget _buildAppSettingsContent(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // ── Language selector ──
         Text(
           tr('语言', 'Language'),
-          style: AudioConsoleType.body(color: AudioConsoleColors.text2),
+          style: AudioConsoleType.body(color: context.lan.text2),
         ),
         const SizedBox(height: AudioConsoleSpacing.xs),
         Row(
@@ -615,35 +619,27 @@ class SettingsPage extends StatelessWidget {
 
         const SizedBox(height: AudioConsoleSpacing.lg),
 
-        // ── Theme selector ──
-        Text(
-          tr('主题', 'Theme'),
-          style: AudioConsoleType.body(color: AudioConsoleColors.text2),
-        ),
-        const SizedBox(height: AudioConsoleSpacing.xs),
-        Row(
-          children: [
-            CapsuleButton(
-              key: const Key('settings_theme_light'),
-              label: tr('浅色', 'Light'),
-              selected: themeMode == AppThemeMode.light,
-              onTap: () => onThemeModeChanged(AppThemeMode.light),
-            ),
-            const SizedBox(width: AudioConsoleSpacing.xs),
-            CapsuleButton(
-              key: const Key('settings_theme_dark'),
-              label: tr('深色', 'Dark'),
-              selected: themeMode == AppThemeMode.dark,
-              onTap: () => onThemeModeChanged(AppThemeMode.dark),
-            ),
-            const SizedBox(width: AudioConsoleSpacing.xs),
-            CapsuleButton(
-              key: const Key('settings_theme_auto'),
-              label: tr('跟随系统', 'Auto'),
-              selected: themeMode == AppThemeMode.system,
-              onTap: () => onThemeModeChanged(AppThemeMode.system),
-            ),
-          ],
+        LanThemePicker(
+          isZh: isZh,
+          selected: themeMode.id,
+          consoleBrightness: switch (consoleThemeMode.materialMode) {
+            ThemeMode.light => Brightness.light,
+            ThemeMode.dark => Brightness.dark,
+            ThemeMode.system => MediaQuery.platformBrightnessOf(context),
+          },
+          followsSystem: consoleThemeMode.canonical == AppThemeMode.consoleSystem,
+          onFollowSystem: () => onThemeModeChanged(AppThemeMode.consoleSystem),
+          onSelected: (id) {
+            if (id == themeMode.id) return;
+            onThemeModeChanged(id == LanThemeId.island
+                ? AppThemeMode.island
+                : consoleThemeMode);
+          },
+          onConsoleBrightnessChanged: (brightness) => onThemeModeChanged(
+            brightness == Brightness.dark
+                ? AppThemeMode.console
+                : AppThemeMode.consoleLight,
+          ),
         ),
 
         const SizedBox(height: AudioConsoleSpacing.lg),
@@ -654,12 +650,12 @@ class SettingsPage extends StatelessWidget {
           children: [
             Text(
               tr('自动连接', 'Auto Connect'),
-              style: AudioConsoleType.body(),
+              style: AudioConsoleType.body(color: context.lan.text),
             ),
             Switch(
               value: autoConnectEnabled,
               onChanged: onAutoConnectChanged,
-              activeThumbColor: AudioConsoleColors.teal,
+              activeThumbColor: context.lan.teal,
             ),
           ],
         ),
@@ -670,12 +666,12 @@ class SettingsPage extends StatelessWidget {
           children: [
             Text(
               tr('独占音频焦点', 'Exclusive Audio Focus'),
-              style: AudioConsoleType.body(),
+              style: AudioConsoleType.body(color: context.lan.text),
             ),
             Switch(
               value: audioFocusExclusive,
               onChanged: onAudioFocusChanged,
-              activeThumbColor: AudioConsoleColors.teal,
+              activeThumbColor: context.lan.teal,
             ),
           ],
         ),
@@ -694,25 +690,25 @@ class SettingsPage extends StatelessWidget {
         // ── Check update button ──
         Center(
           child: updateCheckRunning
-              ? const SizedBox(
+              ? SizedBox(
                   width: 24,
                   height: 24,
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
-                    color: AudioConsoleColors.teal,
+                    color: context.lan.teal,
                   ),
                 )
               : TextButton.icon(
                   onPressed: onCheckUpdate,
-                  icon: const Icon(
+                  icon: Icon(
                     Icons.refresh,
-                    color: AudioConsoleColors.teal,
+                    color: context.lan.teal,
                     size: 18,
                   ),
                   label: Text(
                     tr('检查更新', 'Check Update'),
                     style: AudioConsoleType.buttonLabel(
-                      color: AudioConsoleColors.teal,
+                      color: context.lan.teal,
                     ),
                   ),
                 ),
@@ -727,23 +723,22 @@ class SettingsPage extends StatelessWidget {
           title: Text(tr('版本', 'Version')),
           trailing: Text(
             kAppVersion,
-            style: AudioConsoleType.monoMeta(color: AudioConsoleColors.text2),
+            style: AudioConsoleType.monoMeta(color: context.lan.text2),
           ),
         ),
 
-        QuickIssueReportTile(isZh: isZh, appVersion: kAppVersion),
-
         // ── Expandable debug info card ──
-        _buildDebugInfoCard(),
+        QuickIssueReportTile(isZh: isZh, appVersion: kAppVersion),
+        _buildDebugInfoCard(context),
       ],
     );
   }
 
   /// Builds the expandable debug info card with monospace key-value pairs.
-  Widget _buildDebugInfoCard() {
+  Widget _buildDebugInfoCard(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: AudioConsoleColors.bg2,
+        color: context.lan.bg2,
         borderRadius: AudioConsoleRadius.card,
       ),
       child: Theme(
@@ -764,10 +759,10 @@ class SettingsPage extends StatelessWidget {
           ),
           title: Text(
             tr('调试信息', 'Debug Info'),
-            style: AudioConsoleType.body(color: AudioConsoleColors.text2),
+            style: AudioConsoleType.body(color: context.lan.text2),
           ),
-          iconColor: AudioConsoleColors.text2,
-          collapsedIconColor: AudioConsoleColors.text2,
+          iconColor: context.lan.text2,
+          collapsedIconColor: context.lan.text2,
           children: [
             ...debugData.entries.map(
               (entry) => Padding(
@@ -782,7 +777,7 @@ class SettingsPage extends StatelessWidget {
                         style: TextStyle(
                           fontFamily: AudioConsoleType.monoFamily,
                           fontSize: 12,
-                          color: AudioConsoleColors.text2,
+                          color: context.lan.text2,
                         ),
                       ),
                     ),
@@ -792,7 +787,7 @@ class SettingsPage extends StatelessWidget {
                         style: TextStyle(
                           fontFamily: AudioConsoleType.monoFamily,
                           fontSize: 12,
-                          color: AudioConsoleColors.text,
+                          color: context.lan.text,
                         ),
                       ),
                     ),
@@ -807,7 +802,7 @@ class SettingsPage extends StatelessWidget {
   }
 
   /// Builds a settings section with a teal bold header and a dark surface card.
-  Widget _buildSection({
+  Widget _buildSection(BuildContext context, {
     required String title,
     required Widget child,
   }) {
@@ -819,11 +814,11 @@ class SettingsPage extends StatelessWidget {
           // Section header — teal bold text
           Text(
             title,
-            style: const TextStyle(
-              fontFamily: AudioConsoleType.sansFamily,
+            style: TextStyle(
+              fontFamily: context.lanShape.displayFamily,
               fontSize: 16,
               fontWeight: FontWeight.w700,
-              color: AudioConsoleColors.teal,
+              color: context.lan.teal,
             ),
           ),
           const SizedBox(height: AudioConsoleSpacing.xs),
@@ -832,9 +827,9 @@ class SettingsPage extends StatelessWidget {
             width: double.infinity,
             padding: const EdgeInsets.all(AudioConsoleSpacing.lg),
             decoration: BoxDecoration(
-              color: AudioConsoleColors.surface,
-              borderRadius: AudioConsoleRadius.card,
-              boxShadow: AudioConsoleShadow.section,
+              color: context.lan.surface,
+              borderRadius: BorderRadius.circular(context.lanShape.cardRadius),
+              border: Border.all(color: context.lan.border, width: context.lanShape.cardBorder),
             ),
             child: child,
           ),

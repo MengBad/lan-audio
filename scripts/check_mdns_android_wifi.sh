@@ -23,7 +23,6 @@ fi
 if [[ "${1:-}" == "--check-runner" ]]; then exit 0; fi
 apk="$(realpath "${1:?usage: check_mdns_android_wifi.sh receiver.apk}")"
 trap 'printf "Android Wi-Fi fixture stopped at script line %s (exit %s)\n" "$LINENO" "$?" >&2' ERR
-tmp="$(mktemp -d)"
 rx=emulator-5554
 tx=emulator-5556
 for serial in "$rx" "$tx"; do
@@ -31,33 +30,79 @@ for serial in "$rx" "$tx"; do
         echo "ADB target already in use: $serial" >&2; exit 1
     fi
 done
+tmp="$(mktemp -d)"
 rx_pid='' tx_pid='' rx_log_pid='' tx_log_pid=''
-cleanup() {
-    for pid in "$rx_log_pid" "$tx_log_pid"; do
-        if [[ -n "$pid" ]]; then
-            kill "$pid" 2>/dev/null || true
-            wait "$pid" 2>/dev/null || true
-        fi
+
+# A launcher can have a live QEMU child. Wait for its whole private session
+# to stop writing AVD files, not just for the launcher to receive a signal.
+fixture_running() {
+    ps -e -o pid=,pgid=,stat= | awk -v id="$1" '
+        ($1 == id || $2 == id) && $3 !~ /^Z/ {running=1}
+        END {exit !running}'
+}
+signal_fixture() {
+    local sig="$1" pid="$2"
+    kill "-$sig" -- "-$pid" 2>/dev/null || kill "-$sig" "$pid" 2>/dev/null || true
+}
+wait_fixtures() {
+    local deadline=$((SECONDS + $1)) pid active
+    shift
+    while :; do
+        active=0
+        for pid in "$@"; do if fixture_running "$pid"; then active=1; fi; done
+        ((active)) || return 0
+        ((SECONDS < deadline)) || return 1
+        sleep 0.25
     done
+}
+cleanup() {
+    local status=$? pair serial pid
+    local -a pids=()
+    trap - EXIT ERR
     for pair in "$rx:$rx_pid" "$tx:$tx_pid"; do
         serial="${pair%:*}"; pid="${pair#*:}"
-        if [[ -n "$pid" ]]; then
-            # These sessions contain only the two disposable CI emulators.
-            timeout 5 "$adb" -s "$serial" shell dumpsys nsd \
+        if [[ -n "$pid" ]] && fixture_running "$pid"; then
+            # These serials belong only to the two disposable CI emulators.
+            timeout -k 2 5 "$adb" -s "$serial" shell dumpsys nsd \
                 > "$tmp/$serial-nsd.log" 2>&1 || true
-            timeout 5 "$adb" -s "$serial" shell dumpsys activity activities \
+            timeout -k 2 5 "$adb" -s "$serial" shell dumpsys activity activities \
                 | grep -Ei 'topResumedActivity|mResumedActivity|ResumedActivity' \
                 > "$tmp/$serial-resumed.log" || true
-            kill "$pid" 2>/dev/null || true
         fi
     done
-    if [[ -n "${GITHUB_WORKSPACE:-}" ]]; then
-        mkdir -p "$GITHUB_WORKSPACE/mdns-android-logs"
-        cp "$tmp"/*.log "$GITHUB_WORKSPACE/mdns-android-logs/" 2>/dev/null || true
+    for pid in "$rx_pid" "$tx_pid" "$rx_log_pid" "$tx_log_pid"; do
+        if [[ -n "$pid" ]]; then
+            pids+=("$pid")
+            signal_fixture TERM "$pid"
+        fi
+    done
+    if ! wait_fixtures 8 "${pids[@]}"; then
+        for pid in "${pids[@]}"; do
+            if fixture_running "$pid"; then signal_fixture KILL "$pid"; fi
+        done
     fi
-    rm -rf "$tmp"
+    local stopped=1
+    if wait_fixtures 4 "${pids[@]}"; then
+        for pid in "${pids[@]}"; do wait "$pid" 2>/dev/null || true; done
+    else
+        stopped=0
+        echo 'Test emulator or log session did not stop; leaving temporary AVD files for the runner.' >&2
+        ((status != 0)) || status=1
+    fi
+    if [[ -n "${GITHUB_WORKSPACE:-}" ]]; then
+        mkdir -p "$GITHUB_WORKSPACE/mdns-android-logs" &&
+            cp "$tmp"/*.log "$GITHUB_WORKSPACE/mdns-android-logs/" 2>/dev/null || true
+    fi
+    if ((stopped)) && ! rm -rf -- "$tmp"; then
+        echo 'Could not remove the stopped test emulators’ temporary directory.' >&2
+        ((status != 0)) || status=1
+    fi
+    exit "$status"
 }
 trap cleanup EXIT
+# Non-interactive launches must not get a shell-created job process group;
+# setsid makes each recorded $! the leader of its own disposable session.
+set +m
 export ANDROID_AVD_HOME="$tmp/avd"
 mkdir -p "$ANDROID_AVD_HOME" "$tmp/classes" "$tmp/dex"
 fixture="$root/scripts/mdns-android"
@@ -75,7 +120,7 @@ for name in lan_ci_rx lan_ci_tx; do
     echo no | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd -n "$name" -k "$image"
 done
 start() {
-    "$emu" -avd "$1" -port "$2" -feature WiFiPacketStream -no-window -no-snapshot \
+    setsid -- "$emu" -avd "$1" -port "$2" -feature WiFiPacketStream -no-window -no-snapshot \
         -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 2048 -cores 2 > "$tmp/$1.log" 2>&1 &
     emulator_pid=$!
 }
@@ -113,11 +158,11 @@ done
 "$adb" -s "$tx" install "$tmp/publisher.apk"
 # Stream the relevant logs continuously: a late ring-buffer dump can miss startup.
 for serial in "$rx" "$tx"; do "$adb" -s "$serial" logcat -c; done
-"$adb" -s "$rx" logcat -v threadtime -s \
+setsid -- "$adb" -s "$rx" logcat -v threadtime -s \
     'lan_audio_activity:V' 'flutter:I' 'AndroidRuntime:E' 'NsdService:V' \
     'ActivityTaskManager:I' '*:S' > "$tmp/receiver-targeted.log" 2>&1 &
 rx_log_pid=$!
-"$adb" -s "$tx" logcat -v threadtime -s \
+setsid -- "$adb" -s "$tx" logcat -v threadtime -s \
     'LanAudioCiMdns:V' 'AndroidRuntime:E' 'NsdService:V' \
     'ActivityTaskManager:I' '*:S' > "$tmp/publisher-targeted.log" 2>&1 &
 tx_log_pid=$!

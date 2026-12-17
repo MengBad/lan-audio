@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'tokens/lan_themes.dart';
+
 class AudioConsoleColors {
   static const Color bg = Color(0xFF0C0F14);
   static const Color bg2 = Color(0xFF131720);
@@ -160,50 +162,7 @@ class AudioConsoleType {
       );
 }
 
-ThemeData buildAudioConsoleTheme() {
-  const scheme = ColorScheme.dark(
-    primary: AudioConsoleColors.teal,
-    secondary: AudioConsoleColors.amber,
-    error: AudioConsoleColors.error,
-    surface: AudioConsoleColors.surface,
-  );
-  return ThemeData(
-    brightness: Brightness.dark,
-    colorScheme: scheme,
-    scaffoldBackgroundColor: AudioConsoleColors.bg,
-    cardColor: AudioConsoleColors.surface,
-    useMaterial3: true,
-    fontFamily: AudioConsoleType.sansFamily,
-    appBarTheme: const AppBarTheme(
-      backgroundColor: AudioConsoleColors.bg,
-      foregroundColor: AudioConsoleColors.text,
-      elevation: 0,
-      centerTitle: false,
-    ),
-    dividerColor: AudioConsoleColors.border,
-  );
-}
+ThemeData buildAudioConsoleTheme() => buildLanTheme(LanThemeId.console);
 
-ThemeData buildAudioConsoleLightTheme() {
-  const scheme = ColorScheme.light(
-    primary: AudioConsoleLightColors.teal,
-    secondary: AudioConsoleLightColors.amber,
-    error: AudioConsoleLightColors.error,
-    surface: AudioConsoleLightColors.surface,
-  );
-  return ThemeData(
-    brightness: Brightness.light,
-    colorScheme: scheme,
-    scaffoldBackgroundColor: AudioConsoleLightColors.bg,
-    cardColor: AudioConsoleLightColors.surface,
-    useMaterial3: true,
-    fontFamily: AudioConsoleType.sansFamily,
-    appBarTheme: const AppBarTheme(
-      backgroundColor: AudioConsoleLightColors.bg,
-      foregroundColor: AudioConsoleLightColors.text,
-      elevation: 0,
-      centerTitle: false,
-    ),
-    dividerColor: AudioConsoleLightColors.border,
-  );
-}
+ThemeData buildAudioConsoleLightTheme() =>
+    buildLanTheme(LanThemeId.console, consoleBrightness: Brightness.light);

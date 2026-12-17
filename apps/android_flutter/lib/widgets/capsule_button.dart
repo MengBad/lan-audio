@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../ui/audio_console_theme.dart';
+import '../ui/tokens/lan_themes.dart';
 
 /// A pill-shaped toggle button used for multi-option selectors (mode, codec, language, etc.).
 ///
@@ -10,8 +10,8 @@ import '../ui/audio_console_theme.dart';
 ///
 /// Built on [Material] + [InkWell] so it provides ink ripple feedback and a
 /// [Semantics] node (`button: true`, `selected: ...`) for screen readers.
-/// The minimum height is 44dp (spec §6.2) and the corner radius is
-/// [AudioConsoleRadius.pill] (20). Pass `onTap: null` to disable taps while
+/// The minimum height is 48dp and the corner radius is
+/// the active theme’s button radius. Pass `onTap: null` to disable taps while
 /// keeping the visual state (the widget renders at reduced emphasis only when
 /// the parent applies it).
 class CapsuleButton extends StatelessWidget {
@@ -32,30 +32,30 @@ class CapsuleButton extends StatelessWidget {
       button: true,
       selected: selected,
       child: Material(
-        color: selected ? AudioConsoleColors.teal : Colors.transparent,
+        color: selected ? context.lan.primary : Colors.transparent,
         shape: RoundedRectangleBorder(
-          borderRadius: AudioConsoleRadius.pill,
+          borderRadius: BorderRadius.circular(context.lanShape.buttonRadius),
           side: selected
               ? BorderSide.none
               : BorderSide(
-                  color: AudioConsoleColors.text3.withValues(alpha: 0.3),
+                  color: context.lan.text3.withValues(alpha: 0.3),
                 ),
         ),
         child: InkWell(
           onTap: onTap,
           customBorder: RoundedRectangleBorder(
-            borderRadius: AudioConsoleRadius.pill,
+            borderRadius: BorderRadius.circular(context.lanShape.buttonRadius),
           ),
           child: Container(
-            constraints: const BoxConstraints(minHeight: 44),
+            constraints: BoxConstraints(minHeight: context.lanShape.buttonHeight),
             alignment: Alignment.center,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             child: Text(
               label,
               style: TextStyle(
                 color: selected
-                    ? AudioConsoleColors.bg
-                    : AudioConsoleColors.text,
+                    ? context.lan.onPrimary
+                    : context.lan.text,
                 fontWeight: FontWeight.w500,
                 fontSize: 13,
               ),

@@ -64,7 +64,7 @@ void main() {
     expect(find.text('Master Gain / Preamp'), findsOneWidget);
   });
 
-  testWidgets('app entry uses Audio Console Dark instead of MVP UI',
+  testWidgets('app entry defaults to Island before rendering the main shell',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(480, 1200));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -72,14 +72,10 @@ void main() {
     await tester.pumpWidget(const LanAudioApp());
     await tester.pump();
 
-    // §10 decision ③: default ThemeMode.system. The test platform is
-    // light, so the light palette renders; the dark palette stays wired
-    // via darkTheme (Audio Console Dark unchanged).
     final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
-    expect(app.darkTheme?.brightness, Brightness.dark);
-    expect(app.darkTheme?.scaffoldBackgroundColor, const Color(0xFF0C0F14));
     expect(app.theme?.brightness, Brightness.light);
-    expect(app.themeMode, ThemeMode.system);
+    expect(app.theme?.scaffoldBackgroundColor, const Color(0xFFFBF3DC));
+    expect(app.themeAnimationDuration, Duration.zero);
 
     // App title is correct (not MVP)
     expect(app.title, equals('LAN Audio'));
@@ -133,14 +129,12 @@ void main() {
       's',
     );
 
-    // ThemeMode.system on a light test platform applies the light palette
-    // (§4.6); the dark palette remains reachable via darkTheme.
     final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
     expect(scaffold, isNotNull);
     final scaffoldBgColor =
         Theme.of(tester.element(find.byType(Scaffold).first))
             .scaffoldBackgroundColor;
-    expect(scaffoldBgColor, const Color(0xFFF5F7FA));
+    expect(scaffoldBgColor, const Color(0xFFFBF3DC));
   });
 
   testWidgets('connected PlayPage mounts the live latency chart', (tester) async {

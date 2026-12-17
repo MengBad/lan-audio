@@ -21,7 +21,7 @@
 
 ---
 
-Current version: `2.0.0`
+Current version: `2.0.1`
 
 The latest stable release is v1.23. [v2.0.0-rc.1](https://github.com/MengBad/lan-audio/releases/tag/v2.0.0-rc.1) is out as a preview. The planned stable v2 sender platforms are Windows and Linux; macOS remains experimental.
 

@@ -1,5 +1,14 @@
 # LAN Audio UI 设计规范
 
+## 当前设计候选：小岛 / 控制台
+
+- **Android 与桌面默认小岛。** 旧外观设置安全迁移。Android 的控制台提供深色和浅色，桌面提供深青控制台。颜色由 token 提供，形态由 ThemeExtension / CSS 提供；沿用有许可证的现有 DM Sans 和系统中文回退。原创音箱是矢量装饰，不作为唯一状态提示。
+- **Android 播放。** PC 到手机拓扑、响应速度至音质的四档命名、三项现有数据、断开连接主操作。折线只绘制服务端回传的接收抖动指标（毫秒），不使用 RTT/缓冲推断端到端延迟，不画虚构基准。无数据使用占位或空图；缓冲仍使用实际毫秒数据，而非虚构帧数。
+- **Android 连接。** 同一个可滚动布局保留自动发现、手动 IP 和 USB；明确选中与连接，发现来源只来自已有发现元数据。桌面也保留原有运行和 IPC 状态映射，停止推流用危险描边。
+- **验证。** 中文/英文、高字号、窄屏、减少动效和主题对比度。仓库 `screenshots/` 的桌面推流画面是已运行前端的测试夹具；Android 的 `android-ui-widget-renders` 来自实际 Flutter 组件的测试渲染，不代表实机音频；独立的 APK 虚拟 ADB 回归验证音频写入。
+- 这是独立 **UI** 候选，不覆盖已发布的 v2.0.0，不改协议、采集/播放、编码、回滚、权限或正式发布设置。
+
+
 > 对应版本：v1.19｜整理日期：2026-12-12
 > 适用范围：`apps/android_flutter`（Flutter）与 `apps/desktop`（Tauri + `web/index.html`）
 > 事实来源：`lib/ui/audio_console_theme.dart`、`lib/ui/audio_console_status.dart`、`lib/ui/pages/*`、`lib/widgets/*`、`apps/desktop/web/index.html`、`docs/desktop_ui.md`、`.github/copilot-instructions.md`

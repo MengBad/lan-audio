@@ -1,4 +1,4 @@
-# Architecture (v2.0.0)
+# Architecture (v2.0.1)
 
 Unreleased candidate. See [the v2.0.0 implementation and acceptance plan](vnext_2_0.md).
 

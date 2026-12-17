@@ -25,7 +25,7 @@ for _ in {1..30}; do
   timeout 10s "${adb_at[@]}" shell dumpsys activity activities > "$logs/start-activity.txt"
   timeout 10s "${adb_at[@]}" logcat -d -v brief -s flutter:I > "$logs/start-flutter.txt"
   if grep -Eq '(topResumedActivity|mResumedActivity).*com[.]example[.]lan_audio_android_mvp/[.]MainActivity' "$logs/start-activity.txt" &&
-     grep -Fq 'UI build: audio-console-dark-' "$logs/start-flutter.txt"; then
+     grep -Fq 'UI build: lan-themes-v' "$logs/start-flutter.txt"; then
     started=1
     break
   fi

@@ -12,7 +12,7 @@
 4. Protocol v2 / v3 演进
 5. 产品化 UI 与桌面端交付
 
-当前开发版本：**v2.0.0（未发布）**（统一版本源：仓库根目录 `VERSION`）。最新已发布版本：**v1.23**。
+当前源码版本：**v2.0.1**（统一版本源：仓库根目录 `VERSION`）。最新正式发布：**v2.0.0**。
 
 ## Codex 默认执行路径
 
@@ -79,7 +79,7 @@
 
 ## 发布门控 checklist
 
-- [ ] `apps/android_flutter/lib/main.dart` 中仍调用 `buildAudioConsoleTheme()`
+- [ ] `apps/android_flutter/lib/main.dart` 中仍调用 `buildLanTheme(...)`，且注册深浅主题 token
 - [ ] 生产入口挂载 3-tab `IndexedStack`：`PlayPage` / `ConnectPage` / `SettingsPage`
 - [ ] `MoreServerData` 仍作为 `ConnectPage` 的服务端数据契约（`MorePage` 自 v1.15 起不再挂载）
 - [ ] `PlayPage` 挂载 `ModeSelectorWidget` / `LatencyChartWidget`；连接态主按钮即"断开连接"（决策①，DangerActionButton 仅在未连接但本地播放残留时显示）
@@ -135,7 +135,7 @@ Release 说明必须包含：
   + Windows 桌面版本（Cargo / Tauri）
   + Android 版本（pubspec + local.properties + `kAppVersion`）
   + 文档中的当前版本信息
-* Android `versionCode` 采用 `2000 + major * 1000 + minor * 10 + patch`（patch 缺省按 `0` 处理）
+* Android `versionCode` 由 `scripts/android_version_code.py` 从 `VERSION` 计算：保留旧 v1 构建算法和 v2.0.0 的 4000；v2.0.1 起单调递增，首个版本为 8001（详见 `docs/RELEASE_POLICY.md`）。
 * 服务端 mDNS `version` 字段必须由 `env!("CARGO_PKG_VERSION")` 派生，禁止硬编码
 
 ## 禁止事项

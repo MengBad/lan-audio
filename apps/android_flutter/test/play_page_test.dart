@@ -15,6 +15,7 @@ Future<void> _pumpPlayPage(
   bool playbackStopped = true,
   bool reduceMotion = false,
   double scale = 1,
+  double? jitter = 6.5,
   VoidCallback? onConnect,
   VoidCallback? onDisconnect,
   VoidCallback? onStop,
@@ -56,6 +57,7 @@ Future<void> _pumpPlayPage(
               onDisconnectPressed: onDisconnect ?? () {},
               serverName: 'Workstation with a deliberately long display name',
               currentLatencyMs: () => 64,
+              jitterMs: () => jitter,
               baselineLatencyMs: () => 185,
               effectiveCodec: 'opus',
               sampleRate: 48000,
@@ -89,7 +91,8 @@ void main() {
     expect(tester.widget<ElevatedButton>(primary).onPressed, isNull);
     expect(find.text('Connecting…'), findsOneWidget);
     expect(stop, findsNothing);
-    await tester.tap(primary);
+    await tester.ensureVisible(primary);
+    await tester.tap(primary, warnIfMissed: false);
     expect(requests, 0);
   });
 
@@ -107,7 +110,8 @@ void main() {
 
     expect(tester.widget<Text>(title).data, 'Connecting');
     expect(find.text('Disconnect'), findsOneWidget);
-    await tester.tap(primary);
+    await tester.ensureVisible(primary);
+    await tester.tap(primary, warnIfMissed: false);
     expect(disconnects, 1);
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -125,6 +129,7 @@ void main() {
 
     expect(tester.widget<Text>(title).data, 'Connection Problem');
     expect(find.byKey(const Key('retry_action')), findsOneWidget);
+    await tester.ensureVisible(stop);
     await tester.tap(stop);
     expect(stops, 1);
   });
@@ -154,10 +159,25 @@ void main() {
       await tester.ensureVisible(chart);
       await tester.pump(const Duration(milliseconds: 500));
       expect(chart.hitTestable(), findsOneWidget);
-      expect(find.text('64ms'), findsOneWidget);
+      expect(find.text('6.5 ms'), findsOneWidget);
       expect(stop, findsNothing);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     });
   }
+
+  testWidgets('no measured jitter must not draw estimated delay', (
+    tester,
+  ) async {
+    await _pumpPlayPage(
+      tester,
+      state: ConsoleUiState.streaming,
+      wsConnected: true,
+      jitter: null,
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('No measured samples'), findsOneWidget);
+    expect(find.text('64 ms'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }

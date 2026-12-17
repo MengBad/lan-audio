@@ -10,15 +10,9 @@ version=$4
 base=$5
 [[ $base =~ ^[1-9][0-9]*$ && $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 2
 
-# Flutter 3.41's split-per-abi Gradle plugin adds the ABI ID times
-# 1000 to the base code. Keep the IDs aligned with the installed v1 APKs.
-case "$abi" in
-  armeabi-v7a) offset=1000 ;;
-  arm64-v8a) offset=2000 ;;
-  x86_64) offset=4000 ;;
-  *) echo "Unknown Android ABI: $abi" >&2; exit 2 ;;
-esac
-expected=$((base + offset))
+# The release upgrade smoke and this packaging check use the same split ABI rule.
+script_dir=$(dirname -- "${BASH_SOURCE[0]}")
+expected=$(python3 "$script_dir/android_version_code.py" --base-code "$base" --abi "$abi")
 # The released v1.23 APKs use base 3230. Do not let v2 break upgrades.
 if [[ $version == 2.* && $base -le 3230 ]]; then
   echo "Android build number must exceed v1.23 for in-place upgrades" >&2
