@@ -2,9 +2,9 @@
 
 范围：包含 [UI 改版 #26](https://github.com/MengBad/lan-audio/pull/26) 和主题回归修复，并继承已经合入 main 的 [mDNS 自动连接 #24](https://github.com/MengBad/lan-audio/pull/24) 与 [快速反馈 #25](https://github.com/MengBad/lan-audio/pull/25)。默认 v2/Opus 与 legacy/PCM16 回滚不变。既有 v2.0.0 不可变且继续为当前已发布正式版；本候选不是 Release。
 
-- PR 的 Android、Windows/Linux 与 Chromium 检查须完成，构建和测试应指向精确源码。候选分支上的无生产权限安装包验证不等于正式签名构建。截图中的测试数据不能充当真机或播放验收证据。
+- PR 的 Android、Windows/Linux 与 Chromium 检查须完成，构建和测试应指向精确源码。候选分支只做非生产检查，不能替代正式暂存构建。截图中的测试数据不能充当真机或播放验收证据。
 - 由维护者合并全绿的发布 PR。对最终 main 提交重新验证；若合并、压缩或变基产生新 SHA，用新 SHA 重新关联审查、验收和正式构建，不借用不同 SHA 的证据。
-- 沿用 `.github/workflows/vnext-release.yml`：Windows 需要可验证的受信 Authenticode；Android APK 必须沿用已固定的受信签名，并验证实际安装升级路径；Linux 安装包须来自同一源码。稳定发布要求现行真实设备证据及对应资产哈希。
+- 沿用 `.github/workflows/vnext-release.yml`：仅 `v2.0.1` 的 Windows x64 延用无 Authenticode 的普通 NSIS 安装包，CI 实际检查主程序与安装包均为 `NotSigned`，并保留 SHA‑256 校验。Windows 或单位策略可能警告或阻止安装，不要求关闭系统安全防护。其他尚未发布的 v2 稳定版本仍要求受信、带时间戳的 Authenticode。Android APK 必须沿用已固定的受信签名，并验证实际安装升级路径；Linux 安装包须来自同一源码。稳定发布要求现行真实设备证据及对应资产哈希。
 - 正式保护仍由 GitHub `v2-production` 执行；仓库设置只读的凭证和不可变保护不走 v2.0.0 的一次性例外。不创建占位 tag，不绕过审核。所有条件满足后草稿先验包再公开，并校验 latest、不可变状态、精确 tag SHA 和资产哈希。
 
 ## Android 升级连续性

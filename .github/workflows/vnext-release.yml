@@ -155,8 +155,9 @@ jobs:
           test "$(dpkg-deb -f "${packages[0]}" Architecture)" = amd64
           dpkg-deb -f "${packages[0]}" Depends | grep -Eq '(^|[ ,])libpulse0([ (,]|$)'
           cp "${packages[0]}" "release-assets/lan-audio-sender-$TAG-linux-x64.deb"
-      - name: Bundle the unsigned Windows installer for v2.0.0, matching the v1 signing policy
-        if: runner.os == 'Windows' && needs.preflight.outputs.tag == 'v2.0.0'
+      - name: Bundle and verify the unsigned Windows installer for v2.0.0 or v2.0.1
+        # Exact versions only. v2.0.1 changes Windows signing, not any other release gate.
+        if: runner.os == 'Windows' && (needs.preflight.outputs.tag == 'v2.0.0' || needs.preflight.outputs.tag == 'v2.0.1')
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -182,12 +183,19 @@ jobs:
           }
           $packages = @(Get-ChildItem "target/$env:RUST_TARGET/release/bundle/nsis/*.exe")
           if ($packages.Count -ne 1 -or $packages[0].Length -le 0) { throw 'Expected one nonempty Windows installer' }
-          if ((Get-AuthenticodeSignature -LiteralPath $packages[0].FullName).Status -ne 'NotSigned') {
-            throw 'This release path expects the original v1 unsigned Windows distribution policy'
+          if ($env:TAG -ceq 'v2.0.1') {
+            $binary = Join-Path $PWD "target/$env:RUST_TARGET/release/lan_audio_desktop.exe"
+            & ./scripts/assert_v2_unsigned_windows.ps1 -BinaryPath $binary -InstallerPath $packages[0].FullName
+          } elseif ($env:TAG -ceq 'v2.0.0') {
+            if ((Get-AuthenticodeSignature -LiteralPath $packages[0].FullName).Status -ne 'NotSigned') {
+              throw 'This release path expects the original v1 unsigned Windows distribution policy'
+            }
+          } else {
+            throw 'Unsigned Windows builds are not allowed for this release tag'
           }
           Copy-Item -LiteralPath $packages[0].FullName "release-assets/lan-audio-sender-$env:TAG-windows-x64-setup.exe"
       - name: Authenticode sign Windows binary and installer
-        if: runner.os == 'Windows' && needs.preflight.outputs.tag != 'v2.0.0'
+        if: runner.os == 'Windows' && needs.preflight.outputs.tag != 'v2.0.0' && needs.preflight.outputs.tag != 'v2.0.1'
         shell: pwsh
         env:
           PFX_BASE64: ${{ secrets.LAN_AUDIO_WINDOWS_SIGNING_PFX_BASE64 }}
@@ -569,6 +577,12 @@ jobs:
               echo '验证范围：两遍代码审查，未运行自动化或实体设备测试。Android APK 沿用 v1.23 签名密钥；Windows 安装包与 v1.23 一样无 Authenticode 签名。'
             else
               printf 'Physical acceptance evidence: `%s`\n' "$EVIDENCE"
+            fi
+            if [[ "$TAG" == v2.0.1 ]]; then
+              echo
+              echo 'Windows x64: this installer is not Authenticode-signed. Windows or organizational policy may warn or block installation. Keep security protections enabled.'
+              echo
+              echo 'Windows x64：本安装包没有 Authenticode 签名，Windows 或单位策略可能提示风险或阻止安装。请保持系统安全保护开启。'
             fi
             echo
             echo 'See SHA256SUMS.txt for download integrity.'

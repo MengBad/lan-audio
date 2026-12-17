@@ -10,6 +10,7 @@ The format follows Keep a Changelog, and this project uses `v<major.minor>[.<pat
 - Refresh Android connection and playback with accessible selected-device actions, four audio mode stops, and actual measured jitter only; omit the graph data when there is no sample.
 - Refresh desktop theme, keyboard focus and reduced-motion presentation without changing sender state or IPC. Protocol v2/Opus and legacy PCM16 rollback are unchanged.
 - Retain the merged mDNS discovery and auto-connect corrections, with manual and USB fallback. Add an opt-in GitHub issue preview without automatic upload or submission.
+- The v2.0.1 Windows installer is intentionally not Authenticode-signed; SHA-256 integrity verification and all other release checks remain required. Keep Windows protections enabled.
 - See the [candidate release checklist](docs/v2_0_1_ui_release.md).
 
 ## [2.0.0] - 2026-12-16

@@ -156,6 +156,15 @@ jobs:
             *) exit 1 ;;
           esac
 
+      - name: Verify v2.0.1 Windows signing policy on actual bytes
+        if: runner.os == 'Windows' && steps.preflight.outputs.version == '2.0.1'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $binary = Join-Path $PWD "target/$env:RUST_TARGET/release/lan_audio_desktop.exe"
+          $installer = Join-Path $PWD 'dist/v2-candidate/lan-audio-sender-v2.0.1-windows-x64-setup.exe'
+          & ./scripts/assert_v2_unsigned_windows.ps1 -BinaryPath $binary -InstallerPath $installer
+
       - name: Record checksums and candidate limitations
         working-directory: dist/v2-candidate
         run: |
