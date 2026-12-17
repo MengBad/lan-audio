@@ -122,6 +122,31 @@ def prepare_verified_stage(
     verify_release_directory(tag, output)
 
 
+def record_v201_stage_hashes(tag: str, source: str, staged: Path, output: Path) -> None:
+    """Record five staged asset hashes for the v2.0.1-only virtual acceptance."""
+    if tag != "v2.0.1":
+        raise ValueError("This stage evidence manifest applies to v2.0.1 only")
+    if not re.fullmatch(r"[0-9a-f]{40}", source) or source == "0" * 40:
+        raise ValueError("Expected the full reviewed commit SHA")
+    layout = staged_assets(tag)
+    exact_members(staged, set(layout))
+    measured = {}
+    for name, (marker, assets) in layout.items():
+        artifact = staged / name
+        exact_members(artifact, assets | {marker})
+        marker_file = artifact / marker
+        regular_file(marker_file)
+        if marker_file.read_text(encoding="ascii").strip() != source:
+            raise ValueError(f"Stage source does not match for {name}")
+        for asset in assets:
+            path = artifact / asset
+            regular_file(path)
+            with path.open("rb") as stream:
+                measured[asset] = hashlib.file_digest(stream, "sha256").hexdigest()
+    with output.open("x", encoding="ascii") as stream:
+        stream.writelines(f"{digest}  {name}\n" for name, digest in sorted(measured.items()))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -136,6 +161,11 @@ def main() -> None:
     code_review.add_argument("source")
     code_review.add_argument("staged", type=Path)
     code_review.add_argument("output", type=Path)
+    record = commands.add_parser("record-v2-0-1-stage-hashes")
+    record.add_argument("tag")
+    record.add_argument("source")
+    record.add_argument("staged", type=Path)
+    record.add_argument("output", type=Path)
     verify = commands.add_parser("verify")
     verify.add_argument("tag")
     verify.add_argument("directory", type=Path)
@@ -146,6 +176,10 @@ def main() -> None:
             prepare_verified_stage(args.tag, args.source, args.staged, args.evidence_manifest, args.output)
         elif args.command == "prepare-code-reviewed-v2-0-0":
             prepare_verified_stage(args.tag, args.source, args.staged, None, args.output)
+        elif args.command == "record-v2-0-1-stage-hashes":
+            record_v201_stage_hashes(args.tag, args.source, args.staged, args.output)
+            print("Recorded the source-matched v2.0.1 staged asset digests")
+            return
         else:
             verify_release_directory(args.tag, args.directory, args.approved)
     except (OSError, ValueError) as error:

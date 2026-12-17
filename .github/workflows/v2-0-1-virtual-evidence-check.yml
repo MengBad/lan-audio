@@ -1,0 +1,28 @@
+name: v2.0.1 virtual evidence contract
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/assert_v2_0_1_virtual_evidence.py'
+      - 'scripts/test_v2_0_1_virtual_evidence.py'
+      - 'scripts/v2_release_assets.py'
+      - 'scripts/test_v2_release_assets.py'
+      - '.github/workflows/vnext-release.yml'
+      - '.github/workflows/v2-0-1-virtual-evidence-check.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  evidence-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - name: Reject mismatched virtual evidence and altered release assets
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_v2_0_1_virtual_evidence.py' -v
+          python3 -m unittest discover -s scripts -p 'test_v2_release_assets.py' -v
+          python3 -m unittest discover -s scripts -p 'test_v2_production_environment.py' -v
