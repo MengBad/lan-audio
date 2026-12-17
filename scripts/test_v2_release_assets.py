@@ -143,6 +143,26 @@ class ReleaseAssetsTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exactly the five"):
             self.prepare()
 
+    def test_v201_manifest_keeps_stage_hash_checks_and_is_version_scoped(self):
+        tag = "v2.0.1"
+        with self.assertRaisesRegex(ValueError, "v2.0.1 only"):
+            assets.record_v201_stage_hashes(TAG, SOURCE, self.staged, self.root / "manifest")
+        for path in self.staged.glob("*/*"):
+            if TAG in path.name:
+                path.rename(path.with_name(path.name.replace(TAG, tag)))
+        stage_manifest = self.root / "v201.sha256"
+        assets.record_v201_stage_hashes(tag, SOURCE, self.staged, stage_manifest)
+        self.assertEqual(set(assets.parse_checksums(stage_manifest, assets.release_names(tag))),
+                         assets.release_names(tag))
+        with self.assertRaises(FileExistsError):
+            assets.record_v201_stage_hashes(tag, SOURCE, self.staged, stage_manifest)
+        with self.assertRaisesRegex(ValueError, "code-review-only path"):
+            assets.prepare_verified_stage(tag, SOURCE, self.staged, None, self.approved)
+        altered = self.staged / "v2-staged-linux-x64" / LINUX.replace(TAG, tag)
+        altered.write_bytes(b"changed after recording")
+        with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+            assets.prepare_verified_stage(tag, SOURCE, self.staged, stage_manifest, self.approved)
+
     def test_prerelease_uses_a_different_process(self):
         with self.assertRaisesRegex(ValueError, "exact stable"):
             assets.release_names("v2.0.0-rc.1")

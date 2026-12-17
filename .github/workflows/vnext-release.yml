@@ -67,6 +67,9 @@ jobs:
             if [[ "$TAG" == v2.0.0 ]]; then
               [[ -z "$EVIDENCE" ]]
               git cat-file -e "$SOURCE:docs/v2_0_0_code_review.md"
+            elif [[ "$TAG" == v2.0.1 ]]; then
+              [[ -z "$EVIDENCE" ]]
+              git cat-file -e "$SOURCE:scripts/assert_v2_0_1_virtual_evidence.py"
             else
               [[ "$EVIDENCE" =~ ^[0-9a-f]{40}$ ]]
               test "$(git cat-file -t "$EVIDENCE")" = commit
@@ -400,6 +403,38 @@ jobs:
             "$CANDIDATE_DIR/lan-audio-android-x86_64-$TAG.apk"
             "$(python3 scripts/android_version_code.py "$VERSION")" emulator-5554
 
+  record-v201-stage-hashes:
+    name: Record SHA-256 digests for v2.0.1 virtual evidence
+    if: inputs.operation == 'stage' && needs.preflight.outputs.tag == 'v2.0.1'
+    needs: [preflight, sender, android, android-upgrade]
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      SOURCE: ${{ needs.preflight.outputs.source }}
+      TAG: ${{ needs.preflight.outputs.tag }}
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: ${{ needs.preflight.outputs.source }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: v2-staged-*
+          path: ${{ runner.temp }}/v201-stage
+      - name: Hash the five staged packages from this source
+        run: |
+          set -euo pipefail
+          python3 scripts/v2_release_assets.py record-v2-0-1-stage-hashes "$TAG" "$SOURCE" \
+            "$RUNNER_TEMP/v201-stage" "$RUNNER_TEMP/release-assets.sha256"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: v2-ci-accepted-asset-hashes
+          path: ${{ runner.temp }}/release-assets.sha256
+          if-no-files-found: error
+          retention-days: 30
+
   verify:
     if: inputs.operation == 'publish'
     needs: preflight
@@ -436,7 +471,7 @@ jobs:
           python3 scripts/assert_v2_production_environment.py "$GITHUB_REF" \
             "$metadata/environment.json" "$metadata/policies.json"
       - name: Validate physical release evidence against reviewed source for later stable tags
-        if: needs.preflight.outputs.tag != 'v2.0.0'
+        if: needs.preflight.outputs.tag != 'v2.0.0' && needs.preflight.outputs.tag != 'v2.0.1'
         shell: bash
         run: |
           set -euo pipefail
@@ -452,6 +487,12 @@ jobs:
               -GatePath "$evidence_dir/artifacts/release/acceptance_gate.json" \
               -DevicePath "$evidence_dir/artifacts/release/device_acceptance.json"
           )
+      - name: Verify the v2.0.1-only approved virtual evidence
+        if: needs.preflight.outputs.tag == 'v2.0.1'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/assert_v2_0_1_virtual_evidence.py "$TAG" "$SOURCE" "$GITHUB_REPOSITORY"
       - name: Download this workflow's completed build stage
         shell: bash
         run: |
@@ -470,6 +511,15 @@ jobs:
                 .status == "completed" and .conclusion == "success"
               )] | length == 1' >/dev/null
           fi
+          if [[ "$TAG" == v2.0.1 ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$STAGE_RUN/attempts/$attempt/jobs?per_page=100" |
+              jq -e '[.jobs[] | select(
+                .name == "Record SHA-256 digests for v2.0.1 virtual evidence" and
+                .status == "completed" and .conclusion == "success"
+              )] | length == 1' >/dev/null
+            gh run download "$STAGE_RUN" --repo "$GITHUB_REPOSITORY" --name v2-ci-accepted-asset-hashes \
+              --dir "$RUNNER_TEMP/v201-stage-checksums"
+          fi
           stage_head="$(jq -er '.head_sha | select(test("^[0-9a-f]{40}$"))' <<< "$run")"
           git merge-base --is-ancestor "$stage_head" "$GITHUB_SHA"
           workflow=".github/workflows/vnext-release.yml"
@@ -483,6 +533,10 @@ jobs:
           if [[ "$TAG" == v2.0.0 ]]; then
             python3 scripts/v2_release_assets.py prepare-code-reviewed-v2-0-0 "$TAG" "$SOURCE" \
               "$RUNNER_TEMP/lan-audio-stage" release-ready
+          elif [[ "$TAG" == v2.0.1 ]]; then
+            python3 scripts/v2_release_assets.py prepare "$TAG" "$SOURCE" \
+              "$RUNNER_TEMP/lan-audio-stage" \
+              "$RUNNER_TEMP/v201-stage-checksums/release-assets.sha256" release-ready
           else
             python3 scripts/v2_release_assets.py prepare "$TAG" "$SOURCE" \
               "$RUNNER_TEMP/lan-audio-stage" \
@@ -576,7 +630,13 @@ jobs:
               echo
               echo '验证范围：两遍代码审查，未运行自动化或实体设备测试。Android APK 沿用 v1.23 签名密钥；Windows 安装包与 v1.23 一样无 Authenticode 签名。'
             else
-              printf 'Physical acceptance evidence: `%s`\n' "$EVIDENCE"
+              if [[ "$TAG" == v2.0.1 ]]; then
+                echo 'Validation: automated CI and Android emulators (virtual Wi-Fi discovery, virtual ADB playback, and signed in-place APK upgrades). Physical-device Wi-Fi/USB acceptance was not performed.'
+                echo
+                echo '验收：使用自动化 CI 与 Android 模拟器验证虚拟 Wi-Fi 发现、虚拟 ADB 播放与签名 APK 原位升级；本版未做实体设备 Wi-Fi/USB 验收。'
+              else
+                printf 'Physical acceptance evidence: `%s`\n' "$EVIDENCE"
+              fi
             fi
             if [[ "$TAG" == v2.0.1 ]]; then
               echo
