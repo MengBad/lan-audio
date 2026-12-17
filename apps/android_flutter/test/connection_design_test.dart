@@ -116,7 +116,15 @@ void main() {
       await tester.ensureVisible(primary);
       await tester.tap(primary);
       expect(clicks, 1);
-      expect(find.text('mDNS'), findsOneWidget);
+      // Check the source on the selected live result, not a separate badge
+      // or a potentially unrelated mDNS label elsewhere on the page.
+      expect(
+        find.descendant(
+          of: sender,
+          matching: find.text('${_example.host}:${_example.wsPort} · mDNS'),
+        ),
+        findsOneWidget,
+      );
       final manualMode = find.byKey(const ValueKey('lan_method_1'));
       await tester.ensureVisible(manualMode);
       await tester.tap(manualMode);
